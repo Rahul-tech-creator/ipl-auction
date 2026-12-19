@@ -1,33 +1,91 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, PhoneOff, Radio, Users } from 'lucide-react';
+import { Mic, MicOff, PhoneOff, Radio, Users, Volume2 } from 'lucide-react';
 import { socket } from '../lib/socket';
 
 const ICE_CONFIG = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' }
+  ]
 };
 
 export function VoiceChatBar({ roomCode, clientId, initialPeers = [], compact = false }) {
   const [joined, setJoined] = useState(false);
   const [muted, setMuted] = useState(false);
   const [peers, setPeers] = useState(initialPeers);
+  const [connectedCount, setConnectedCount] = useState(0);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [error, setError] = useState('');
 
+  const joinedRef = useRef(false);
+  const roomCodeRef = useRef(roomCode);
   const localStreamRef = useRef(null);
   const pcsRef = useRef(new Map());
+  const iceQueuesRef = useRef(new Map());
   const audioElsRef = useRef(new Map());
+
+  useEffect(() => {
+    roomCodeRef.current = roomCode;
+  }, [roomCode]);
+
+  const updateConnectedCount = () => {
+    let count = 0;
+    for (const pc of pcsRef.current.values()) {
+      if (pc.connectionState === 'connected' || pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        count += 1;
+      }
+    }
+    setConnectedCount(count);
+  };
+
+  const tryPlayAudio = (audio) => {
+    const p = audio.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => setAudioBlocked(false)).catch(() => {
+        setAudioBlocked(true);
+      });
+    }
+  };
+
+  const unlockAllAudio = () => {
+    for (const audio of audioElsRef.current.values()) {
+      audio.muted = false;
+      audio.volume = 1.0;
+      tryPlayAudio(audio);
+    }
+    setAudioBlocked(false);
+  };
+
+  const flushIceQueue = async (socketId, pc) => {
+    const queue = iceQueuesRef.current.get(socketId);
+    if (!queue || queue.length === 0) return;
+    iceQueuesRef.current.set(socketId, []);
+    for (const candidate of queue) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch {}
+    }
+  };
 
   const cleanupPeer = (socketId) => {
     const pc = pcsRef.current.get(socketId);
     if (pc) {
+      pc.onicecandidate = null;
+      pc.ontrack = null;
+      pc.onconnectionstatechange = null;
+      pc.oniceconnectionstatechange = null;
       pc.close();
       pcsRef.current.delete(socketId);
     }
+    iceQueuesRef.current.delete(socketId);
     const audio = audioElsRef.current.get(socketId);
     if (audio) {
       audio.srcObject = null;
       audio.remove();
       audioElsRef.current.delete(socketId);
     }
+    updateConnectedCount();
   };
 
   const cleanupAll = () => {
@@ -38,10 +96,14 @@ export function VoiceChatBar({ roomCode, clientId, initialPeers = [], compact = 
       localStreamRef.current.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
     }
+    setAudioBlocked(false);
+    setConnectedCount(0);
   };
 
   const createPeerConnection = (remoteSocketId) => {
-    if (pcsRef.current.has(remoteSocketId)) return pcsRef.current.get(remoteSocketId);
+    const existing = pcsRef.current.get(remoteSocketId);
+    if (existing) return existing;
+
     const pc = new RTCPeerConnection(ICE_CONFIG);
 
     if (localStreamRef.current) {
@@ -65,13 +127,32 @@ export function VoiceChatBar({ roomCode, clientId, initialPeers = [], compact = 
         audio = document.createElement('audio');
         audio.autoplay = true;
         audio.playsInline = true;
+        audio.muted = false;
+        audio.volume = 1.0;
+        audio.style.display = 'none';
         document.body.appendChild(audio);
         audioElsRef.current.set(remoteSocketId, audio);
       }
-      audio.srcObject = event.streams[0];
+      const stream = event.streams && event.streams[0] ? event.streams[0] : new MediaStream([event.track]);
+      audio.srcObject = stream;
+      tryPlayAudio(audio);
+    };
+
+    pc.onconnectionstatechange = () => {
+      updateConnectedCount();
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        cleanupPeer(remoteSocketId);
+      }
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      updateConnectedCount();
     };
 
     pcsRef.current.set(remoteSocketId, pc);
+    if (!iceQueuesRef.current.has(remoteSocketId)) {
+      iceQueuesRef.current.set(remoteSocketId, []);
+    }
     return pc;
   };
 
@@ -89,10 +170,13 @@ export function VoiceChatBar({ roomCode, clientId, initialPeers = [], compact = 
       try {
         const pc = createPeerConnection(fromSocketId);
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
+        await flushIceQueue(fromSocketId, pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         socket.emit('voice_answer', { targetSocketId: fromSocketId, answer });
-      } catch {}
+      } catch (err) {
+        setError(`Voice offer error: ${err.message}`);
+      }
     };
 
     const onVoiceAnswer = async ({ fromSocketId, answer }) => {
@@ -100,12 +184,21 @@ export function VoiceChatBar({ roomCode, clientId, initialPeers = [], compact = 
       if (!pc) return;
       try {
         await pc.setRemoteDescription(new RTCSessionDescription(answer));
-      } catch {}
+        await flushIceQueue(fromSocketId, pc);
+      } catch (err) {
+        setError(`Voice answer error: ${err.message}`);
+      }
     };
 
     const onVoiceIce = async ({ fromSocketId, candidate }) => {
+      if (!candidate) return;
       const pc = pcsRef.current.get(fromSocketId);
-      if (!pc) return;
+      if (!pc || !pc.remoteDescription || !pc.remoteDescription.type) {
+        const q = iceQueuesRef.current.get(fromSocketId) || [];
+        q.push(candidate);
+        iceQueuesRef.current.set(fromSocketId, q);
+        return;
+      }
       try {
         await pc.addIceCandidate(new RTCIceCandidate(candidate));
       } catch {}
@@ -127,17 +220,13 @@ export function VoiceChatBar({ roomCode, clientId, initialPeers = [], compact = 
       socket.off('voice_answer', onVoiceAnswer);
       socket.off('voice_ice_candidate', onVoiceIce);
       socket.off('voice_peer_left', onPeerLeft);
-    };
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (joined) {
-        socket.emit('voice_leave', { roomCode });
+      if (joinedRef.current) {
+        socket.emit('voice_leave', { roomCode: roomCodeRef.current });
+        joinedRef.current = false;
       }
       cleanupAll();
     };
-  }, [joined, roomCode]);
+  }, []);
 
   const handleJoinVoice = async () => {
     setError('');
@@ -146,7 +235,13 @@ export function VoiceChatBar({ roomCode, clientId, initialPeers = [], compact = 
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
       localStreamRef.current = stream;
       setMuted(false);
 
@@ -156,15 +251,18 @@ export function VoiceChatBar({ roomCode, clientId, initialPeers = [], compact = 
           setError(res?.error || 'Could not join voice chat');
           return;
         }
+        joinedRef.current = true;
         setJoined(true);
         const existing = res.peers || [];
         for (const peer of existing) {
           try {
             const pc = createPeerConnection(peer.socketId);
-            const offer = await pc.createOffer();
+            const offer = await pc.createOffer({ offerToReceiveAudio: true });
             await pc.setLocalDescription(offer);
             socket.emit('voice_offer', { targetSocketId: peer.socketId, offer });
-          } catch {}
+          } catch (err) {
+            setError(`Voice connect error: ${err.message}`);
+          }
         }
       });
     } catch {
@@ -174,6 +272,7 @@ export function VoiceChatBar({ roomCode, clientId, initialPeers = [], compact = 
 
   const handleLeaveVoice = () => {
     socket.emit('voice_leave', { roomCode });
+    joinedRef.current = false;
     cleanupAll();
     setJoined(false);
     setMuted(false);
@@ -221,8 +320,17 @@ export function VoiceChatBar({ roomCode, clientId, initialPeers = [], compact = 
               {muted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
             </button>
             <span className="text-[10px] font-bold text-red-300 hidden sm:inline">
-              {peers.length} live
+              {connectedCount > 0 ? `${connectedCount} audio` : `${peers.length} live`}
             </span>
+            {audioBlocked && (
+              <button
+                type="button"
+                onClick={unlockAllAudio}
+                className="px-2 py-1 rounded-lg bg-amber-500 text-zinc-950 text-[10px] font-black flex items-center gap-1"
+              >
+                <Volume2 className="w-3 h-3" /> Hear
+              </button>
+            )}
             <button
               type="button"
               onClick={handleLeaveVoice}
@@ -246,7 +354,8 @@ export function VoiceChatBar({ roomCode, clientId, initialPeers = [], compact = 
           <span>Voice Room (Mic)</span>
         </div>
         <span className="text-[10px] text-zinc-400 flex items-center gap-1">
-          <Users className="w-3 h-3" /> {peers.length} connected
+          <Users className="w-3 h-3" /> {peers.length} in voice
+          {joined && connectedCount > 0 ? ` • ${connectedCount} linked` : ''}
         </span>
       </div>
 
@@ -260,27 +369,39 @@ export function VoiceChatBar({ roomCode, clientId, initialPeers = [], compact = 
           <span>Enable Mic & Join Voice</span>
         </button>
       ) : (
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleToggleMute}
-            className={`flex-1 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 border transition ${
-              muted
-                ? 'bg-zinc-900 border-white/10 text-zinc-300 hover:bg-zinc-800'
-                : 'bg-red-600 border-red-500 text-white hover:bg-red-500'
-            }`}
-          >
-            {muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-            <span>{muted ? 'Unmute' : 'Mic Live'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleLeaveVoice}
-            className="px-3.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-300 transition"
-            title="Leave voice"
-          >
-            <PhoneOff className="w-4 h-4" />
-          </button>
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              className={`flex-1 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 border transition ${
+                muted
+                  ? 'bg-zinc-900 border-white/10 text-zinc-300 hover:bg-zinc-800'
+                  : 'bg-red-600 border-red-500 text-white hover:bg-red-500'
+              }`}
+            >
+              {muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              <span>{muted ? 'Unmute' : 'Mic Live'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLeaveVoice}
+              className="px-3.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-300 transition"
+              title="Leave voice"
+            >
+              <PhoneOff className="w-4 h-4" />
+            </button>
+          </div>
+          {audioBlocked && (
+            <button
+              type="button"
+              onClick={unlockAllAudio}
+              className="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black flex items-center justify-center gap-1.5 transition"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>Tap to Enable Speaker Audio</span>
+            </button>
+          )}
         </div>
       )}
 

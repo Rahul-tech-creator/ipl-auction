@@ -99,7 +99,7 @@ export function AuthPage({ onAuthSuccess, initialMode = 'login' }) {
               <input
                 value={username}
                 onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24))}
-                placeholder="e.g. vikram_rcb"
+                placeholder="e.g. rahul_rcb"
                 required
                 minLength={3}
                 className="w-full bg-zinc-950/80 border border-white/10 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-red-500/60"

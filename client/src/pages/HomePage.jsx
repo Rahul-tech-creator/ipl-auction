@@ -60,7 +60,7 @@ export function HomePage({ initialName, onCreateRoom, onJoinRoom, onViewSavedRoo
             id="display-name-input"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Vikram"
+            placeholder="e.g. Rahul"
             maxLength={24}
             required
             className="w-full bg-zinc-950/80 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-red-500/60 transition"
