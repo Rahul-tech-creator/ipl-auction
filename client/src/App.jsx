@@ -20,6 +20,7 @@ import { LobbyPage } from './pages/LobbyPage';
 import { AuctionRoomPage } from './pages/AuctionRoomPage';
 import { ResultsPage } from './pages/ResultsPage';
 import { GoatReveal } from './components/GoatReveal';
+import { useVoiceChat } from './hooks/useVoiceChat';
 
 export function App() {
   const initial = loadSession();
@@ -35,6 +36,12 @@ export function App() {
   const [bidFlashKey, setBidFlashKey] = useState(0);
   const [stampResult, setStampResult] = useState(null);
   const [floatingReactions, setFloatingReactions] = useState([]);
+
+  const voice = useVoiceChat({
+    roomCode: roomState?.roomCode || '',
+    clientId,
+    initialPeers: roomState?.voicePeers || []
+  });
 
   useEffect(() => {
     const token = loadAuthToken();
@@ -235,6 +242,7 @@ export function App() {
   };
 
   const handleLeave = () => {
+    voice.leaveVoice();
     clearSessionRoom();
     setRoomState(null);
     setSavedResult(null);
@@ -268,6 +276,7 @@ export function App() {
         <LobbyPage
           state={roomState}
           clientId={clientId}
+          voice={voice}
           onSelectTeam={handleSelectTeam}
           onStartAuction={handleStartAuction}
           onSendChat={handleSendChat}
@@ -290,6 +299,7 @@ export function App() {
       <AuctionRoomPage
         state={roomState}
         clientId={clientId}
+        voice={voice}
         bidFlashKey={bidFlashKey}
         floatingReactions={floatingReactions}
         stampResult={stampResult}

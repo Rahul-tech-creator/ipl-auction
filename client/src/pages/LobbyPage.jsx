@@ -6,6 +6,7 @@ import { VoiceChatBar } from '../components/VoiceChatBar';
 export function LobbyPage({
   state,
   clientId,
+  voice,
   onSelectTeam,
   onStartAuction,
   onSendChat,
@@ -179,11 +180,7 @@ export function LobbyPage({
             </div>
           </div>
 
-          <VoiceChatBar
-            roomCode={state.roomCode}
-            clientId={clientId}
-            initialPeers={state.voicePeers || []}
-          />
+          <VoiceChatBar voice={voice} />
 
           <ChatPanel
             messages={state.chatLog || []}

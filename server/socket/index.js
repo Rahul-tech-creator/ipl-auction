@@ -543,6 +543,21 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
       }
     });
 
+    socket.on('voice_audio', ({ roomCode, clientId, pcm, sampleRate } = {}) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      if (!code || !pcm) return;
+      const room = getRoom(code);
+      if (!room) return;
+      const peer = room.voicePeers.get(socket.id);
+      if (peer && peer.muted) return;
+      socket.to(code).emit('voice_audio', {
+        fromSocketId: socket.id,
+        clientId: clientId || socket.data.clientId || null,
+        pcm,
+        sampleRate: Number(sampleRate) || 16000
+      });
+    });
+
     socket.on('voice_offer', ({ targetSocketId, offer }) => {
       if (!targetSocketId || !offer) return;
       io.to(targetSocketId).emit('voice_offer', { fromSocketId: socket.id, offer });

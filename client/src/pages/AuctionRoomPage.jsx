@@ -20,6 +20,7 @@ import { checkClientBidEligibility, formatCr, getBidIncrement, roundCr } from '.
 export function AuctionRoomPage({
   state,
   clientId,
+  voice,
   bidFlashKey,
   floatingReactions,
   stampResult,
@@ -121,12 +122,7 @@ export function AuctionRoomPage({
             </div>
           )}
 
-          <VoiceChatBar
-            roomCode={state.roomCode}
-            clientId={clientId}
-            initialPeers={state.voicePeers || []}
-            compact
-          />
+          <VoiceChatBar voice={voice} compact />
 
           {isHost && (
             <div className="flex items-center gap-1.5">
