@@ -94,9 +94,10 @@ export function analyzeTeam(team) {
     };
   }
 
-  const batters = squad.filter((p) => p.role === 'BAT' || p.role === 'WK');
+  const batters = squad.filter(
+    (p) => p.role === 'BAT' || p.role === 'WK' || (p.role === 'ALL' && (p.rating || 0) >= 70)
+  );
   const allRounders = squad.filter((p) => p.role === 'ALL');
-  const bowlers = squad.filter((p) => p.role === 'BOWL');
   const bowlingPool = squad.filter((p) => p.role === 'BOWL' || p.role === 'ALL');
 
   const avgBatRating = batters.length
@@ -107,15 +108,18 @@ export function analyzeTeam(team) {
     : 120;
   const battingPower = Math.min(
     99,
-    Math.max(35, Math.round(avgBatRating * 0.65 + Math.min(100, avgBatSR * 0.6) * 0.25 + Math.min(10, batters.length * 2.2)))
+    Math.max(35, Math.round(avgBatRating * 0.65 + Math.min(100, avgBatSR * 0.6) * 0.25 + Math.min(10, batters.length * 1.8)))
   );
 
   const avgBowlRating = bowlingPool.length
     ? bowlingPool.reduce((s, p) => s + (p.rating || 76), 0) / bowlingPool.length
     : 65;
-  const econSamples = bowlers.filter((b) => (b.stats?.economy || 0) > 0);
-  const avgEcon = econSamples.length
-    ? econSamples.reduce((s, b) => s + b.stats.economy, 0) / econSamples.length
+  const econEntries = bowlingPool
+    .filter((b) => (b.stats?.economy || 0) > 0)
+    .map((b) => ({ econ: b.stats.economy, weight: b.role === 'BOWL' ? 1.0 : 0.7 }));
+  const totalEconWeight = econEntries.reduce((s, e) => s + e.weight, 0);
+  const avgEcon = totalEconWeight > 0
+    ? econEntries.reduce((s, e) => s + e.econ * e.weight, 0) / totalEconWeight
     : 9.2;
   const econScore = Math.max(40, Math.min(100, Math.round((11.5 - avgEcon) * 22)));
   const bowlingAttack = Math.min(
@@ -154,7 +158,7 @@ export function analyzeTeam(team) {
   else weaknesses.push('Slightly thin batting firepower compared to top rivals');
 
   if (bowlingAttack >= 84) strengths.push('Potent bowling attack with wicket-taking & economy control');
-  else if (avgEcon <= 8.1 && econSamples.length > 0) strengths.push(`Economical bowling unit (${avgEcon.toFixed(2)} avg econ)`);
+  else if (avgEcon <= 8.1 && econEntries.length > 0) strengths.push(`Economical bowling unit (${avgEcon.toFixed(2)} avg econ)`);
   else if (bowlingAttack < 74) weaknesses.push('Bowling attack may leak runs in the death overs');
 
   if (allRounders.length >= 2) strengths.push(`Great flexibility with ${allRounders.length} all-rounders`);
