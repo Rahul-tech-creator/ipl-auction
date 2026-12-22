@@ -5,18 +5,20 @@ import {
   clearRoomTimers,
   buildTeamState,
   loadPlayerPool,
-  allTeamsFull,
+  fisherYatesShuffle,
+  updateDisqualifications,
+  allActiveTeamsDone,
   addChatEntry,
   serializeRoomState,
   persistRoomAsync
 } from '../utils/roomStore.js';
 import { TEAM_MAP } from '../data/teams.js';
-import { roundCr, validateBid, computeSquadStrength, getTeamStats } from '../utils/rules.js';
+import { validateBid, formatLakhs, getTeamStats, computeSquadStrength } from '../utils/rules.js';
 import { parseCookies, SESSION_COOKIE_NAME, getSessionByToken } from '../utils/auth.js';
 
-const TIMER_SECONDS = 30;
-const REVEAL_MS = 3500;
-const STAMP_DELAY_MS = 1800;
+const TIMER_SECONDS = 10;
+const REVEAL_MS = 3200;
+const STAMP_DELAY_MS = 1600;
 
 export function registerSocketHandlers(io, { isMongoConnected }) {
   function emitRoomState(room) {
@@ -30,14 +32,16 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
 
   function finishAuction(room) {
     clearRoomTimers(room);
+    updateDisqualifications(room, { finalized: true });
     room.status = 'COMPLETED';
     room.currentPlayer = null;
     room.currentBid = 0;
     room.highestBidderCode = null;
     room.highestBidderName = null;
+    room.bidHistory = [];
     room.timer = 0;
     room.completedAt = new Date();
-    emitSystemMessage(room, 'Auction complete! Final squads and ratings are now live.');
+    emitSystemMessage(room, 'Auction complete! Full team analysis & predictions are now live.');
     io.to(room.roomCode).emit('auction_completed', serializeRoomState(room));
     persistRoomAsync(room, isMongoConnected);
   }
@@ -62,17 +66,19 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
 
     if (room.highestBidderCode && room.lockedTeams.has(room.highestBidderCode)) {
       const winner = room.lockedTeams.get(room.highestBidderCode);
-      const soldPrice = roundCr(room.currentBid);
+      const soldPrice = Math.round(room.currentBid);
       const purchased = {
         ...player,
         soldPrice,
         isGoat: false
       };
       winner.squad.push(purchased);
-      winner.purse = roundCr(winner.purse - soldPrice);
-      winner.totalSpent = roundCr(winner.totalSpent + soldPrice);
+      winner.purse = Math.round(winner.purse - soldPrice);
+      winner.totalSpent = Math.round(winner.totalSpent + soldPrice);
       winner.overseasCount = getTeamStats(winner).overseasCount;
       winner.squadStrength = computeSquadStrength(winner);
+
+      updateDisqualifications(room, { finalized: false });
 
       const sale = {
         playerName: player.name,
@@ -94,7 +100,7 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
         timestamp: Date.now()
       };
 
-      emitSystemMessage(room, `${player.name} SOLD to ${winner.code} for ₹${soldPrice} Cr!`);
+      emitSystemMessage(room, `${player.name} SOLD to ${winner.code} for ${formatLakhs(soldPrice)}!`);
       io.to(room.roomCode).emit('player_sold', {
         result: room.lastResult,
         state: serializeRoomState(room)
@@ -122,9 +128,10 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
     room.currentBid = 0;
     room.highestBidderCode = null;
     room.highestBidderName = null;
+    room.bidHistory = [];
     persistRoomAsync(room, isMongoConnected);
 
-    if (allTeamsFull(room)) {
+    if (allActiveTeamsDone(room)) {
       room.revealTimeout = setTimeout(() => finishAuction(room), STAMP_DELAY_MS);
       return;
     }
@@ -133,19 +140,32 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
   }
 
   function advanceToNextPlayer(room) {
-    if (room.status === 'COMPLETED' || room.status === 'PAUSED') return;
+    if (room.status === 'COMPLETED' || room.status === 'PAUSED' || room.status === 'ACCELERATED_READY') return;
 
     room.currentIndex += 1;
     if (room.currentIndex >= room.playerPool.length) {
+      if (room.unsoldPlayers.length > 0 && !allActiveTeamsDone(room)) {
+        clearRoomTimers(room);
+        room.status = 'ACCELERATED_READY';
+        room.currentPlayer = null;
+        emitSystemMessage(
+          room,
+          `Round ${room.round} complete! ${room.unsoldPlayers.length} unsold player(s) ready for Accelerated Round.`
+        );
+        emitRoomState(room);
+        persistRoomAsync(room, isMongoConnected);
+        return;
+      }
       finishAuction(room);
       return;
     }
 
     const nextPlayer = room.playerPool[room.currentIndex];
     room.currentPlayer = nextPlayer;
-    room.currentBid = roundCr(nextPlayer.basePrice);
+    room.currentBid = Math.round(nextPlayer.basePrice);
     room.highestBidderCode = null;
     room.highestBidderName = null;
+    room.bidHistory = [];
     room.timer = TIMER_SECONDS;
     room.status = 'LIVE';
     room.lastResult = null;
@@ -232,6 +252,7 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
         participant.socketId = socket.id;
         participant.connected = true;
         if (displayName) participant.name = displayName;
+        emitSystemMessage(room, `${participant.name} reconnected to their seat.`);
       }
 
       socket.join(code);
@@ -279,6 +300,54 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
       persistRoomAsync(room, isMongoConnected);
     });
 
+    socket.on('kick_player', ({ roomCode, targetClientId, clientId } = {}, ack) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      const requesterId = String(clientId || socket.data.clientId || socket.id).trim();
+      const targetId = String(targetClientId || '').trim();
+      const room = getRoom(code);
+
+      if (!room) return ack?.({ ok: false, error: 'Room not found' });
+      if (room.hostId !== requesterId) return ack?.({ ok: false, error: 'Only the host can kick players' });
+      if (!targetId || targetId === room.hostId) return ack?.({ ok: false, error: 'Cannot kick the host' });
+
+      const target = room.participants.get(targetId);
+      if (!target) return ack?.({ ok: false, error: 'Player not found in room' });
+
+      if (target.teamCode && room.lockedTeams.has(target.teamCode)) {
+        if (room.status === 'LOBBY') {
+          room.lockedTeams.delete(target.teamCode);
+        } else {
+          const team = room.lockedTeams.get(target.teamCode);
+          team.disqualified = true;
+          team.disqualifiedReason = 'Disqualified: Removed by host';
+        }
+      }
+
+      if (target.socketId && room.voicePeers.has(target.socketId)) {
+        room.voicePeers.delete(target.socketId);
+        io.to(code).emit('voice_peer_left', { socketId: target.socketId });
+        io.to(code).emit('voice_peers', Array.from(room.voicePeers.values()));
+      }
+
+      const kickedSocketId = target.socketId;
+      const kickedName = target.name;
+      room.participants.delete(targetId);
+
+      if (kickedSocketId) {
+        const targetSocket = io.sockets.sockets.get(kickedSocketId);
+        if (targetSocket) {
+          targetSocket.emit('kicked', { reason: 'You were removed from the room by the host.' });
+          targetSocket.leave(code);
+          targetSocket.data.roomCode = null;
+        }
+      }
+
+      emitSystemMessage(room, `${kickedName} was removed from the room by the host.`);
+      emitRoomState(room);
+      persistRoomAsync(room, isMongoConnected);
+      ack?.({ ok: true });
+    });
+
     socket.on('start_auction', async ({ roomCode, clientId, skipReveal } = {}, ack) => {
       const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
       const playerId = String(clientId || socket.data.clientId || socket.id).trim();
@@ -293,13 +362,14 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
 
       room.playerPool = await loadPlayerPool(isMongoConnected);
       room.currentIndex = -1;
+      room.round = 1;
       room.status = 'REVEAL';
       room.lastResult = null;
-      emitSystemMessage(room, 'GOAT Reveal! Reviewing pre-assigned franchise icons...');
+      emitSystemMessage(room, `GOAT Reveal! ${room.playerPool.length} players shuffled randomly for auction.`);
       emitRoomState(room);
       persistRoomAsync(room, isMongoConnected);
 
-      ack?.({ ok: true });
+      ack?.({ ok: true, poolSize: room.playerPool.length });
 
       if (skipReveal) {
         advanceToNextPlayer(room);
@@ -308,6 +378,40 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
           advanceToNextPlayer(room);
         }, REVEAL_MS);
       }
+    });
+
+    socket.on('start_accelerated_round', ({ roomCode, clientId } = {}, ack) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      const playerId = String(clientId || socket.data.clientId || socket.id).trim();
+      const room = getRoom(code);
+
+      if (!room) return ack?.({ ok: false, error: 'Room not found' });
+      if (room.hostId !== playerId) return ack?.({ ok: false, error: 'Only host can start accelerated round' });
+      if (room.status !== 'ACCELERATED_READY') return ack?.({ ok: false, error: 'Accelerated round not available' });
+      if (room.unsoldPlayers.length === 0) {
+        finishAuction(room);
+        return ack?.({ ok: true });
+      }
+
+      room.playerPool = fisherYatesShuffle(room.unsoldPlayers);
+      room.unsoldPlayers = [];
+      room.currentIndex = -1;
+      room.round += 1;
+      room.status = 'LIVE';
+      emitSystemMessage(room, `Accelerated Round ${room.round} started with ${room.playerPool.length} unsold players!`);
+      advanceToNextPlayer(room);
+      ack?.({ ok: true });
+    });
+
+    socket.on('finalize_auction', ({ roomCode, clientId } = {}, ack) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      const playerId = String(clientId || socket.data.clientId || socket.id).trim();
+      const room = getRoom(code);
+
+      if (!room) return ack?.({ ok: false, error: 'Room not found' });
+      if (room.hostId !== playerId) return ack?.({ ok: false, error: 'Only host can finalize auction' });
+      finishAuction(room);
+      ack?.({ ok: true });
     });
 
     socket.on('place_bid', ({ roomCode, amount, clientId } = {}, ack) => {
@@ -333,11 +437,22 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
         return ack?.({ ok: false, error: check.reason });
       }
 
-      const bidValue = roundCr(Number(amount));
+      const bidValue = Math.round(Number(amount));
       room.currentBid = bidValue;
       room.highestBidderCode = team.code;
       room.highestBidderName = team.name;
       room.timer = TIMER_SECONDS;
+      room.bidHistory.unshift({
+        id: `${Date.now()}-${team.code}-${bidValue}`,
+        teamCode: team.code,
+        teamName: team.name,
+        ownerName: participant.name,
+        amount: bidValue,
+        timestamp: Date.now()
+      });
+      if (room.bidHistory.length > 5) {
+        room.bidHistory = room.bidHistory.slice(0, 5);
+      }
 
       const state = serializeRoomState(room);
       io.to(room.roomCode).emit('bid_updated', {
@@ -351,6 +466,22 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
 
       ack?.({ ok: true, bidAmount: bidValue, timer: TIMER_SECONDS });
       persistRoomAsync(room, isMongoConnected);
+    });
+
+    socket.on('skip_timer', ({ roomCode, clientId } = {}, ack) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      const playerId = String(clientId || socket.data.clientId || socket.id).trim();
+      const room = getRoom(code);
+
+      if (!room) return ack?.({ ok: false, error: 'Room not found' });
+      if (room.hostId !== playerId) return ack?.({ ok: false, error: 'Only host can skip timer' });
+      if (room.status !== 'LIVE' || !room.currentPlayer) {
+        return ack?.({ ok: false, error: 'No active countdown to skip' });
+      }
+
+      room.timer = room.timer > 3 ? 3 : 1;
+      io.to(room.roomCode).emit('timer_tick', { timer: room.timer });
+      ack?.({ ok: true, timer: room.timer });
     });
 
     socket.on('pause_timer', ({ roomCode, clientId } = {}, ack) => {
@@ -415,6 +546,7 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
       room.currentBid = 0;
       room.highestBidderCode = null;
       room.highestBidderName = null;
+      room.bidHistory = [];
       room.status = 'LIVE';
 
       io.to(room.roomCode).emit('player_unsold', {
@@ -556,21 +688,6 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
         pcm,
         sampleRate: Number(sampleRate) || 16000
       });
-    });
-
-    socket.on('voice_offer', ({ targetSocketId, offer }) => {
-      if (!targetSocketId || !offer) return;
-      io.to(targetSocketId).emit('voice_offer', { fromSocketId: socket.id, offer });
-    });
-
-    socket.on('voice_answer', ({ targetSocketId, answer }) => {
-      if (!targetSocketId || !answer) return;
-      io.to(targetSocketId).emit('voice_answer', { fromSocketId: socket.id, answer });
-    });
-
-    socket.on('voice_ice_candidate', ({ targetSocketId, candidate }) => {
-      if (!targetSocketId || !candidate) return;
-      io.to(targetSocketId).emit('voice_ice_candidate', { fromSocketId: socket.id, candidate });
     });
 
     socket.on('disconnect', () => {

@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Globe, Search, Star, Filter } from 'lucide-react';
 import { API_BASE } from '../lib/socket';
 import { formatCr } from '../lib/rules';
+import { PlayerAvatar } from '../components/PlayerAvatar';
 
 export function PlayersPage() {
   const [players, setPlayers] = useState([]);
@@ -131,11 +132,16 @@ export function PlayersPage() {
                     <Star className="w-3 h-3 fill-amber-400" /> {p.rating}
                   </span>
                 </div>
-                <div className="text-base font-extrabold text-white">{p.name}</div>
-                <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 mt-1">
-                  <Globe className="w-3 h-3" />
-                  <span>{p.country}</span>
-                  <span>• Set {p.set}</span>
+                <div className="flex items-center gap-3 mt-1">
+                  <PlayerAvatar name={p.name} imageUrl={p.imageUrl} role={p.role} size="sm" />
+                  <div className="min-w-0">
+                    <div className="text-base font-extrabold text-white truncate">{p.name}</div>
+                    <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 mt-0.5">
+                      <Globe className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{p.country}</span>
+                      {p.pool && <span>• {p.pool}</span>}
+                    </div>
+                  </div>
                 </div>
               </div>
 

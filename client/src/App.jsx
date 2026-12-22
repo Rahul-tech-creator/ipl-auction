@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import {
   socket,
@@ -9,6 +9,7 @@ import {
   loadAuthToken,
   saveAuthToken
 } from './lib/socket';
+import { playBidSound, playSoldSound, playUnsoldSound } from './lib/sounds';
 import { Navbar } from './components/Navbar';
 import { HomePage } from './pages/HomePage';
 import { AuthPage } from './pages/AuthPage';
@@ -36,6 +37,12 @@ export function App() {
   const [bidFlashKey, setBidFlashKey] = useState(0);
   const [stampResult, setStampResult] = useState(null);
   const [floatingReactions, setFloatingReactions] = useState([]);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const soundRef = useRef(true);
+
+  useEffect(() => {
+    soundRef.current = soundEnabled;
+  }, [soundEnabled]);
 
   const voice = useVoiceChat({
     roomCode: roomState?.roomCode || '',
@@ -74,6 +81,7 @@ export function App() {
       setRoomState(state);
       setBidError('');
       setBidFlashKey((k) => k + 1);
+      playBidSound(soundRef.current);
     };
 
     const onNextPlayer = (state) => {
@@ -85,16 +93,27 @@ export function App() {
     const onPlayerSold = ({ result, state }) => {
       setRoomState(state);
       setStampResult(result);
+      playSoldSound(soundRef.current);
     };
 
     const onPlayerUnsold = ({ result, state }) => {
       setRoomState(state);
       setStampResult(result);
+      playUnsoldSound(soundRef.current);
     };
 
     const onAuctionCompleted = (state) => {
       setStampResult(null);
       setRoomState(state);
+    };
+
+    const onKicked = ({ reason }) => {
+      voice.leaveVoice();
+      clearSessionRoom();
+      setRoomState(null);
+      setStampResult(null);
+      setError(reason || 'You were removed from the room by the host.');
+      setPage('home');
     };
 
     const onChatMessage = (msg) => {
@@ -133,6 +152,7 @@ export function App() {
     socket.on('player_sold', onPlayerSold);
     socket.on('player_unsold', onPlayerUnsold);
     socket.on('auction_completed', onAuctionCompleted);
+    socket.on('kicked', onKicked);
     socket.on('chat_message', onChatMessage);
     socket.on('reaction_burst', onReactionBurst);
 
@@ -147,6 +167,7 @@ export function App() {
       socket.off('player_sold', onPlayerSold);
       socket.off('player_unsold', onPlayerUnsold);
       socket.off('auction_completed', onAuctionCompleted);
+      socket.off('kicked', onKicked);
       socket.off('chat_message', onChatMessage);
       socket.off('reaction_burst', onReactionBurst);
     };
@@ -207,6 +228,16 @@ export function App() {
     });
   };
 
+  const handleKickPlayer = (targetClientId) => {
+    socket.emit(
+      'kick_player',
+      { roomCode: roomState.roomCode, targetClientId, clientId },
+      (res) => {
+        if (!res?.ok) setError(res?.error || 'Could not kick player');
+      }
+    );
+  };
+
   const handleStartAuction = () => {
     setError('');
     socket.emit('start_auction', { roomCode: roomState.roomCode, clientId }, (res) => {
@@ -221,6 +252,10 @@ export function App() {
     });
   };
 
+  const handleSkipTimer = () => {
+    socket.emit('skip_timer', { roomCode: roomState.roomCode, clientId });
+  };
+
   const handlePauseTimer = () => {
     socket.emit('pause_timer', { roomCode: roomState.roomCode, clientId });
   };
@@ -231,6 +266,14 @@ export function App() {
 
   const handleSkipPlayer = () => {
     socket.emit('skip_player', { roomCode: roomState.roomCode, clientId });
+  };
+
+  const handleStartAcceleratedRound = () => {
+    socket.emit('start_accelerated_round', { roomCode: roomState.roomCode, clientId });
+  };
+
+  const handleFinalizeAuction = () => {
+    socket.emit('finalize_auction', { roomCode: roomState.roomCode, clientId });
   };
 
   const handleSendChat = (text) => {
@@ -278,6 +321,7 @@ export function App() {
           clientId={clientId}
           voice={voice}
           onSelectTeam={handleSelectTeam}
+          onKickPlayer={handleKickPlayer}
           onStartAuction={handleStartAuction}
           onSendChat={handleSendChat}
           onSendReaction={handleSendReaction}
@@ -300,14 +344,20 @@ export function App() {
         state={roomState}
         clientId={clientId}
         voice={voice}
+        soundEnabled={soundEnabled}
+        onToggleSound={() => setSoundEnabled((s) => !s)}
         bidFlashKey={bidFlashKey}
         floatingReactions={floatingReactions}
         stampResult={stampResult}
         bidError={bidError}
         onPlaceBid={handlePlaceBid}
+        onSkipTimer={handleSkipTimer}
         onPauseTimer={handlePauseTimer}
         onResumeTimer={handleResumeTimer}
         onSkipPlayer={handleSkipPlayer}
+        onKickPlayer={handleKickPlayer}
+        onStartAcceleratedRound={handleStartAcceleratedRound}
+        onFinalizeAuction={handleFinalizeAuction}
         onSendChat={handleSendChat}
         onSendReaction={handleSendReaction}
       />

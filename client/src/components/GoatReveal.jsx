@@ -1,5 +1,6 @@
 import { Crown, ShieldCheck } from 'lucide-react';
 import { formatCr } from '../lib/rules';
+import { PlayerAvatar } from './PlayerAvatar';
 
 export function GoatReveal({ teams }) {
   return (
@@ -13,7 +14,7 @@ export function GoatReveal({ teams }) {
           Retained Franchise <span className="text-red-500">GOATs</span>
         </h1>
         <p className="text-sm text-zinc-400 mt-2">
-          Starting purse is <span className="text-amber-400 font-semibold">{formatCr(100)}</span> per franchise. Live bidding begins momentarily.
+          Starting purse is <span className="text-amber-400 font-semibold">{formatCr(10000)}</span> per franchise. Live bidding begins momentarily.
         </p>
       </div>
 
@@ -34,14 +35,23 @@ export function GoatReveal({ teams }) {
                   <Crown className="w-3 h-3" /> GOAT
                 </span>
               </div>
-              <div className="text-xs text-zinc-400">{team.ownerName}</div>
-              <div className="text-xl font-extrabold text-white mt-1">{goat?.name}</div>
-              <div className="flex items-center gap-2 mt-2 text-xs text-zinc-400">
+              <div className="flex items-center gap-3">
+                <PlayerAvatar
+                  name={goat?.name}
+                  imageUrl={goat?.imageUrl}
+                  role={goat?.role}
+                  size="md"
+                />
+                <div className="min-w-0">
+                  <div className="text-xs text-zinc-400 truncate">{team.ownerName}</div>
+                  <div className="text-lg font-extrabold text-white truncate">{goat?.name}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 mt-3 text-xs text-zinc-400">
                 <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 font-semibold text-zinc-200">
                   {goat?.role}
                 </span>
                 <span>{goat?.isOverseas ? 'Overseas' : 'Indian'}</span>
-                <span className="ml-auto text-amber-400 font-bold">OVR {goat?.rating}</span>
               </div>
               <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs">
                 <span className="text-zinc-500 flex items-center gap-1">

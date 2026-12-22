@@ -48,7 +48,7 @@ export function HomePage({ initialName, onCreateRoom, onJoinRoom, onViewSavedRoo
             IPL Mega <span className="text-red-500">Auction</span>
           </h1>
           <p className="text-zinc-400 text-sm sm:text-base mt-3 max-w-xl mx-auto">
-            Draft 11-player squads from 85+ real IPL stars with a ₹100 Cr purse, live mic voice chat, and server-authoritative 30-second live bidding.
+            Draft 11-player squads from 200+ real IPL stars with a ₹100 Cr purse, Lakh-based bidding, live mic voice chat, and a server-authoritative 10-second timer.
           </p>
         </div>
 

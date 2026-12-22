@@ -6,10 +6,10 @@ import { AuctionRoom } from '../models/AuctionRoom.js';
 import {
   STARTING_PURSE,
   MAX_SQUAD_SIZE,
-  roundCr,
   getTeamStats,
-  computeSquadStrength,
-  getBidIncrement
+  getBidIncrement,
+  checkDisqualification,
+  enrichTeamsWithPredictions
 } from './rules.js';
 
 const rooms = new Map();
@@ -40,7 +40,9 @@ export function createRoomObject({ roomCode, hostId, hostName }) {
     currentBid: 0,
     highestBidderCode: null,
     highestBidderName: null,
-    timer: 30,
+    bidHistory: [],
+    round: 1,
+    timer: 10,
     timerInterval: null,
     revealTimeout: null,
     lastResult: null,
@@ -84,7 +86,7 @@ export function buildTeamState(code, ownerId, ownerName) {
   const meta = TEAM_MAP[code];
   if (!meta) return null;
   const goat = { ...meta.goat, stats: { ...meta.goat.stats } };
-  const team = {
+  return {
     code: meta.code,
     name: meta.name,
     shortName: meta.shortName,
@@ -93,44 +95,32 @@ export function buildTeamState(code, ownerId, ownerName) {
     purse: STARTING_PURSE,
     totalSpent: 0,
     overseasCount: goat.isOverseas ? 1 : 0,
+    disqualified: false,
+    disqualifiedReason: '',
     squad: [goat],
     squadStrength: 0
   };
-  team.squadStrength = computeSquadStrength(team);
-  return team;
 }
 
-export function shufflePlayers(players) {
-  const grouped = new Map();
-  for (const p of players) {
-    const key = p.set || 1;
-    if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key).push(p);
+export function fisherYatesShuffle(list) {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(0, i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
   }
-
-  const ordered = [];
-  const sets = Array.from(grouped.keys()).sort((a, b) => a - b);
-  for (const s of sets) {
-    const list = [...grouped.get(s)];
-    for (let i = list.length - 1; i > 0; i -= 1) {
-      const j = crypto.randomInt(0, i + 1);
-      [list[i], list[j]] = [list[j], list[i]];
-    }
-    ordered.push(...list);
-  }
-  return ordered;
+  return arr;
 }
 
 export async function loadPlayerPool(isMongoConnected) {
   let raw = [];
   if (isMongoConnected()) {
     try {
-      raw = await Player.find().sort({ set: 1, rating: -1 }).lean();
+      raw = await Player.find().lean();
     } catch {
       raw = [];
     }
   }
-  if (!raw || raw.length === 0) {
+  if (!raw || raw.length < 160) {
     raw = SEED_PLAYERS;
   }
 
@@ -140,9 +130,11 @@ export async function loadPlayerPool(isMongoConnected) {
     role: p.role,
     country: p.country,
     isOverseas: Boolean(p.isOverseas),
-    basePrice: Number(p.basePrice),
+    pool: p.pool || 'Batters',
+    basePrice: Math.round(Number(p.basePrice) < 10 ? Number(p.basePrice) * 100 : Number(p.basePrice)),
     rating: Number(p.rating),
     set: Number(p.set || 1),
+    imageUrl: p.imageUrl || '',
     stats: {
       matches: p.stats?.matches || 0,
       runs: p.stats?.runs || 0,
@@ -153,12 +145,24 @@ export async function loadPlayerPool(isMongoConnected) {
     }
   }));
 
-  return shufflePlayers(mapped);
+  return fisherYatesShuffle(mapped);
 }
 
-export function allTeamsFull(room) {
+export function updateDisqualifications(room, { finalized = false } = {}) {
+  for (const team of room.lockedTeams.values()) {
+    if (team.disqualified && !finalized) continue;
+    const status = checkDisqualification(team, { finalized });
+    if (status.disqualified) {
+      team.disqualified = true;
+      team.disqualifiedReason = status.reason;
+    }
+  }
+}
+
+export function allActiveTeamsDone(room) {
   const teams = Array.from(room.lockedTeams.values());
-  return teams.length > 0 && teams.every((t) => t.squad.length >= MAX_SQUAD_SIZE);
+  if (teams.length === 0) return true;
+  return teams.every((t) => t.squad.length >= MAX_SQUAD_SIZE || t.disqualified);
 }
 
 export function addChatEntry(room, entry) {
@@ -178,13 +182,13 @@ export function addChatEntry(room, entry) {
 }
 
 export function serializeTeams(room) {
-  return Array.from(room.lockedTeams.values()).map((team) => ({
+  const baseTeams = Array.from(room.lockedTeams.values()).map((team) => ({
     ...team,
-    purse: roundCr(team.purse),
-    totalSpent: roundCr(team.totalSpent),
-    stats: getTeamStats(team),
-    squadStrength: computeSquadStrength(team)
+    purse: Math.round(team.purse),
+    totalSpent: Math.round(team.totalSpent),
+    stats: getTeamStats(team)
   }));
+  return enrichTeamsWithPredictions(baseTeams);
 }
 
 export function serializeRoomState(room) {
@@ -208,26 +212,29 @@ export function serializeRoomState(room) {
     };
   });
 
+  const currentBid = Math.round(room.currentBid);
   return {
     roomCode: room.roomCode,
     hostId: room.hostId,
     hostName: room.hostName,
     status: room.status,
+    round: room.round || 1,
     participants,
     teamLocks,
     teams,
     currentIndex: room.currentIndex,
     totalPlayers: room.playerPool.length,
     currentPlayer: room.currentPlayer,
-    currentBid: roundCr(room.currentBid),
+    currentBid,
     nextMinBid: room.currentPlayer
       ? room.highestBidderCode
-        ? roundCr(room.currentBid + getBidIncrement(room.currentBid))
-        : roundCr(room.currentPlayer.basePrice)
+        ? currentBid + getBidIncrement(currentBid)
+        : Math.round(room.currentPlayer.basePrice)
       : 0,
-    bidIncrement: room.currentPlayer ? getBidIncrement(room.currentBid || room.currentPlayer.basePrice) : 0.2,
+    bidIncrement: room.currentPlayer ? getBidIncrement(currentBid || room.currentPlayer.basePrice) : 10,
     highestBidderCode: room.highestBidderCode,
     highestBidderName: room.highestBidderName,
+    bidHistory: room.bidHistory || [],
     timer: room.timer,
     lastResult: room.lastResult,
     unsoldPlayers: room.unsoldPlayers,
@@ -244,6 +251,7 @@ export function serializeRoomSummary(room) {
     hostId: room.hostId,
     hostName: room.hostName,
     status: room.status,
+    round: room.round || 1,
     teams: serializeTeams(room),
     unsoldPlayers: room.unsoldPlayers,
     soldHistory: room.soldHistory,
@@ -264,6 +272,7 @@ export function persistRoomAsync(room, isMongoConnected) {
         hostId: snapshot.hostId,
         hostName: snapshot.hostName,
         status: snapshot.status,
+        round: snapshot.round,
         teams: snapshot.teams,
         unsoldPlayers: snapshot.unsoldPlayers,
         soldHistory: snapshot.soldHistory,

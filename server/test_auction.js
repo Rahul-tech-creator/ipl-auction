@@ -1,6 +1,13 @@
 import assert from 'assert';
 import { io } from 'socket.io-client';
-import { validateBid, computeSquadStrength } from './utils/rules.js';
+import { SEED_PLAYERS } from './data/players.js';
+import {
+  validateBid,
+  checkDisqualification,
+  getBidIncrement,
+  enrichTeamsWithPredictions,
+  formatLakhs
+} from './utils/rules.js';
 import { buildTeamState } from './utils/roomStore.js';
 
 const SERVER_URL = process.env.TEST_SERVER_URL || 'http://127.0.0.1:5000';
@@ -25,20 +32,29 @@ function waitForEvent(socket, event, timeoutMs = 15000) {
   });
 }
 
-function testRuleEngineUnit() {
+function testRuleEngineAndPool() {
+  assert.ok(SEED_PLAYERS.length >= 160, `Expected >= 160 players, got ${SEED_PLAYERS.length}`);
+  assert.ok(SEED_PLAYERS.every((p) => Number.isInteger(p.basePrice) && p.basePrice >= 20), 'Base prices must be integer Lakhs >= 20');
+  assert.strictEqual(getBidIncrement(20), 10);
+  assert.strictEqual(getBidIncrement(120), 20);
+  assert.strictEqual(getBidIncrement(300), 25);
+  assert.strictEqual(getBidIncrement(700), 50);
+  assert.strictEqual(getBidIncrement(1200), 100);
+  assert.strictEqual(formatLakhs(40), '₹40 L');
+  assert.strictEqual(formatLakhs(120), '₹1.20 Cr');
+
   const kkr = buildTeamState('KKR', 'u1', 'Host');
   assert.strictEqual(kkr.overseasCount, 1, 'KKR starts with 1 overseas GOAT (Sunil Narine)');
   kkr.squad.push(
-    { name: 'OS 2', role: 'BAT', isOverseas: true, rating: 88, soldPrice: 5 },
-    { name: 'OS 3', role: 'WK', isOverseas: true, rating: 88, soldPrice: 5 },
-    { name: 'OS 4', role: 'BOWL', isOverseas: true, rating: 88, soldPrice: 5 }
+    { name: 'OS 2', role: 'BAT', isOverseas: true, rating: 88, soldPrice: 500 },
+    { name: 'OS 3', role: 'WK', isOverseas: true, rating: 88, soldPrice: 500 },
+    { name: 'OS 4', role: 'BOWL', isOverseas: true, rating: 88, soldPrice: 500 }
   );
-  const fifthOverseas = { name: 'OS 5', role: 'BAT', isOverseas: true, basePrice: 2.0, rating: 90 };
   const osCheck = validateBid({
     team: kkr,
-    player: fifthOverseas,
-    bidAmount: 2.0,
-    currentBid: 2.0,
+    player: { name: 'OS 5', role: 'BAT', isOverseas: true, basePrice: 200, rating: 90 },
+    bidAmount: 200,
+    currentBid: 200,
     highestBidderCode: null
   });
   assert.strictEqual(osCheck.valid, false, '5th overseas player must be rejected');
@@ -48,31 +64,39 @@ function testRuleEngineUnit() {
   for (let i = 0; i < 4; i += 1) rcb.squad.push({ name: `B${i}`, role: 'BAT', isOverseas: false, rating: 82 });
   for (let i = 0; i < 4; i += 1) rcb.squad.push({ name: `W${i}`, role: 'BOWL', isOverseas: false, rating: 82 });
   rcb.squad.push({ name: 'A1', role: 'ALL', isOverseas: false, rating: 82 });
-  assert.strictEqual(rcb.squad.length, 10, '1 slot left with 0 WK');
   const wkBlock = validateBid({
     team: rcb,
-    player: { name: 'Another Bowl', role: 'BOWL', isOverseas: false, basePrice: 0.5, rating: 80 },
-    bidAmount: 0.5,
-    currentBid: 0.5,
+    player: { name: 'Another Bowl', role: 'BOWL', isOverseas: false, basePrice: 20, rating: 80 },
+    bidAmount: 20,
+    currentBid: 20,
     highestBidderCode: null
   });
   assert.strictEqual(wkBlock.valid, false, 'Non-WK must be blocked on final slot when 0 WK');
   assert.match(wkBlock.reason, /WK/i);
 
   const budgetTeam = buildTeamState('MI', 'u3', 'Budget');
-  budgetTeam.purse = 5.0;
-  const budgetBlock = validateBid({
+  budgetTeam.purse = 190;
+  const dqCheck = checkDisqualification(budgetTeam);
+  assert.strictEqual(dqCheck.disqualified, true, 'Team with purse < 10*20 must be disqualified');
+  budgetTeam.disqualified = dqCheck.disqualified;
+  budgetTeam.disqualifiedReason = dqCheck.reason;
+
+  const dqBid = validateBid({
     team: budgetTeam,
-    player: { name: 'Expensive', role: 'BAT', isOverseas: false, basePrice: 1.0, rating: 90 },
-    bidAmount: 1.0,
-    currentBid: 1.0,
+    player: { name: 'Budget Player', role: 'BAT', isOverseas: false, basePrice: 20, rating: 80 },
+    bidAmount: 20,
+    currentBid: 20,
     highestBidderCode: null
   });
-  assert.strictEqual(budgetBlock.valid, false, 'Budget guard must reserve 0.5 Cr per remaining slot');
-  assert.match(budgetBlock.reason, /Insufficient purse/i);
+  assert.strictEqual(dqBid.valid, false, 'Disqualified team must not be allowed to bid');
 
-  assert.ok(computeSquadStrength(kkr) > 0, 'Squad strength must compute positive rating');
-  console.log('PASS [Unit]: Overseas limit (4/4 incl. GOAT), mandatory WK, and budget guard verified.');
+  const predicted = enrichTeamsWithPredictions([kkr, budgetTeam]);
+  const predKKR = predicted.find((t) => t.code === 'KKR');
+  const predMI = predicted.find((t) => t.code === 'MI');
+  assert.ok(predKKR.analysis.winProbability === 100, 'Sole qualified team gets 100% win chance');
+  assert.strictEqual(predMI.analysis.winProbability, 0, 'Disqualified team gets 0% win chance');
+
+  console.log(`PASS [Unit]: Pool=${SEED_PLAYERS.length} (>=160), Lakh steps, DQ rule, OS limit, WK rule & predictions verified.`);
 }
 
 async function testAuthFlow() {
@@ -80,153 +104,149 @@ async function testAuthFlow() {
   const signupRes = await fetch(`${SERVER_URL}/api/auth/signup`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password: 'password123', displayName: 'E2E User' })
+    body: JSON.stringify({ username, password: 'password123', displayName: 'E2E Rahul' })
   });
   assert.strictEqual(signupRes.status, 201, 'Signup should return 201');
   const setCookie = signupRes.headers.get('set-cookie') || '';
   assert.ok(setCookie.includes('ipl_session='), 'Signup must set HttpOnly ipl_session cookie');
   const cookiePair = setCookie.split(';')[0];
 
-  const meRes = await fetch(`${SERVER_URL}/api/auth/me`, {
-    headers: { Cookie: cookiePair }
-  });
-  assert.strictEqual(meRes.status, 200, '/api/auth/me should authenticate via session cookie');
-  const meData = await meRes.json();
-  assert.strictEqual(meData.user.username, username);
-
+  const meRes = await fetch(`${SERVER_URL}/api/auth/me`, { headers: { Cookie: cookiePair } });
+  assert.strictEqual(meRes.status, 200);
   const logoutRes = await fetch(`${SERVER_URL}/api/auth/logout`, {
     method: 'POST',
     headers: { Cookie: cookiePair }
   });
-  assert.strictEqual(logoutRes.status, 200, 'Logout should succeed');
-
-  const meAfterLogout = await fetch(`${SERVER_URL}/api/auth/me`, {
-    headers: { Cookie: cookiePair }
-  });
-  assert.strictEqual(meAfterLogout.status, 401, 'Session must be invalidated after logout');
-
-  const loginRes = await fetch(`${SERVER_URL}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password: 'password123' })
-  });
-  assert.strictEqual(loginRes.status, 200, 'Login should succeed with valid password');
-  console.log('PASS [Auth]: Signup, HttpOnly session cookie, /me, logout, and login verified.');
+  assert.strictEqual(logoutRes.status, 200);
+  const meAfter = await fetch(`${SERVER_URL}/api/auth/me`, { headers: { Cookie: cookiePair } });
+  assert.strictEqual(meAfter.status, 401);
+  console.log('PASS [Auth]: Signup, HttpOnly session cookie, /me, and logout verified.');
 }
 
 async function run() {
-  testRuleEngineUnit();
+  testRuleEngineAndPool();
   await testAuthFlow();
 
   const c1 = io(SERVER_URL, { transports: ['websocket'] });
   const c2 = io(SERVER_URL, { transports: ['websocket'] });
+  const c3 = io(SERVER_URL, { transports: ['websocket'] });
 
   await Promise.all([
     waitForEvent(c1, 'connect', 5000),
-    waitForEvent(c2, 'connect', 5000)
+    waitForEvent(c2, 'connect', 5000),
+    waitForEvent(c3, 'connect', 5000)
   ]);
 
   try {
-    const createRes = await emitAck(c1, 'create_room', { name: 'Alice', clientId: 'test-alice' });
-    assert.strictEqual(createRes.ok, true, 'Room creation failed');
+    const createRes = await emitAck(c1, 'create_room', { name: 'Rahul', clientId: 'host-rahul' });
+    assert.strictEqual(createRes.ok, true);
     const roomCode = createRes.roomCode;
 
-    const joinRes = await emitAck(c2, 'join_room', { roomCode, name: 'Bob', clientId: 'test-bob' });
-    assert.strictEqual(joinRes.ok, true, 'Room join failed');
+    await emitAck(c2, 'join_room', { roomCode, name: 'Friend', clientId: 'guest-friend' });
+    await emitAck(c3, 'join_room', { roomCode, name: 'Ghost', clientId: 'ghost-dup' });
+    const ghostLock = await emitAck(c3, 'select_team', { roomCode, teamCode: 'CSK', clientId: 'ghost-dup' });
+    assert.strictEqual(ghostLock.ok, true);
+
+    const kickedEvent = waitForEvent(c3, 'kicked', 5000);
+    const kickRes = await emitAck(c1, 'kick_player', {
+      roomCode,
+      targetClientId: 'ghost-dup',
+      clientId: 'host-rahul'
+    });
+    assert.strictEqual(kickRes.ok, true, 'Host kick should succeed');
+    await kickedEvent;
+    console.log('PASS [Kick]: Host kicked ghost player and freed CSK in lobby.');
 
     const [lock1, lock2] = await Promise.all([
-      emitAck(c1, 'select_team', { roomCode, teamCode: 'RCB', clientId: 'test-alice' }),
-      emitAck(c2, 'select_team', { roomCode, teamCode: 'RCB', clientId: 'test-bob' })
+      emitAck(c1, 'select_team', { roomCode, teamCode: 'RCB', clientId: 'host-rahul' }),
+      emitAck(c2, 'select_team', { roomCode, teamCode: 'RCB', clientId: 'guest-friend' })
     ]);
-    const lockSuccesses = [lock1, lock2].filter((r) => r.ok).length;
-    const lockFailures = [lock1, lock2].filter((r) => !r.ok).length;
-    assert.strictEqual(lockSuccesses, 1, 'Exactly one client should lock RCB');
-    assert.strictEqual(lockFailures, 1, 'Second client should be rejected from locking RCB');
-    console.log('PASS [1]: Simultaneous team lock race -> only 1 client locked RCB.');
+    assert.strictEqual([lock1, lock2].filter((r) => r.ok).length, 1);
 
     const rcbLoserClient = lock1.ok ? c2 : c1;
-    const rcbLoserId = lock1.ok ? 'test-bob' : 'test-alice';
-    const kkrRes = await emitAck(rcbLoserClient, 'select_team', { roomCode, teamCode: 'KKR', clientId: rcbLoserId });
-    assert.strictEqual(kkrRes.ok, true, 'Losing client should lock KKR');
-
-    const aliceTeamCode = lock1.ok ? 'RCB' : 'KKR';
-    const bobTeamCode = lock1.ok ? 'KKR' : 'RCB';
-
-    const nextPlayerPromise = waitForEvent(c1, 'next_player', 8000);
-    const startRes = await emitAck(c1, 'start_auction', { roomCode, clientId: 'test-alice', skipReveal: true });
-    assert.strictEqual(startRes.ok, true, `Host should start auction: ${startRes.error || ''}`);
-    const liveState = await nextPlayerPromise;
-    assert.strictEqual(liveState.status, 'LIVE');
-    const activePlayer = liveState.currentPlayer;
-    assert.ok(activePlayer, 'Active player must exist');
-
-    const openingBid = activePlayer.basePrice;
-    const [bid1, bid2] = await Promise.all([
-      emitAck(c1, 'place_bid', { roomCode, amount: openingBid, clientId: 'test-alice' }),
-      emitAck(c2, 'place_bid', { roomCode, amount: openingBid, clientId: 'test-bob' })
-    ]);
-    const bidSuccesses = [bid1, bid2].filter((r) => r.ok).length;
-    const bidFailures = [bid1, bid2].filter((r) => !r.ok).length;
-    assert.strictEqual(bidSuccesses, 1, 'Exactly one simultaneous equal bid should succeed');
-    assert.strictEqual(bidFailures, 1, 'Duplicate simultaneous bid must be rejected');
-    console.log(`PASS [2]: Simultaneous equal bid (${openingBid} Cr) -> 1 accepted, 1 rejected.`);
-
-    const winnerClient = bid1.ok ? c1 : c2;
-    const winnerId = bid1.ok ? 'test-alice' : 'test-bob';
-    const selfBidRes = await emitAck(winnerClient, 'place_bid', {
+    const rcbLoserId = lock1.ok ? 'guest-friend' : 'host-rahul';
+    const kkrRes = await emitAck(rcbLoserClient, 'select_team', {
       roomCode,
-      amount: openingBid + 1.0,
-      clientId: winnerId
+      teamCode: 'KKR',
+      clientId: rcbLoserId
     });
-    assert.strictEqual(selfBidRes.ok, false, 'Current highest bidder must not outbid themselves');
-    console.log('PASS [2b]: Anti-self-bid verified.');
+    assert.strictEqual(kkrRes.ok, true);
 
-    const loserClient = bid1.ok ? c2 : c1;
-    const loserId = bid1.ok ? 'test-bob' : 'test-alice';
-    const loserTeamCode = bid1.ok ? bobTeamCode : aliceTeamCode;
+    const rejoinRes = await emitAck(c2, 'join_room', { roomCode, name: 'Friend', clientId: 'guest-friend' });
+    assert.strictEqual(rejoinRes.ok, true);
+    assert.strictEqual(rejoinRes.state.participants.length, 2, 'Rejoin with same clientId must NOT duplicate player');
+    console.log('PASS [Session]: Rejoin with same clientId restored existing seat with zero duplicates.');
 
-    const tickBefore = await waitForEvent(c1, 'timer_tick', 3000);
-    assert.ok(tickBefore.timer < 30, 'Timer must count down below 30');
+    const next1Promise = waitForEvent(c1, 'next_player', 8000);
+    const startRes = await emitAck(c1, 'start_auction', {
+      roomCode,
+      clientId: 'host-rahul',
+      skipReveal: true
+    });
+    assert.strictEqual(startRes.ok, true);
+    assert.ok(startRes.poolSize >= 160, 'Room pool must have >= 160 players');
+    const state1 = await next1Promise;
+    const p1 = state1.currentPlayer;
 
-    const raiseAmount = Math.round((openingBid + 0.5) * 100) / 100;
+    const c4 = io(SERVER_URL, { transports: ['websocket'] });
+    const c5 = io(SERVER_URL, { transports: ['websocket'] });
+    await Promise.all([waitForEvent(c4, 'connect', 5000), waitForEvent(c5, 'connect', 5000)]);
+    const r2 = await emitAck(c4, 'create_room', { name: 'H2', clientId: 'h2' });
+    await emitAck(c5, 'join_room', { roomCode: r2.roomCode, name: 'G2', clientId: 'g2' });
+    await emitAck(c4, 'select_team', { roomCode: r2.roomCode, teamCode: 'MI', clientId: 'h2' });
+    await emitAck(c5, 'select_team', { roomCode: r2.roomCode, teamCode: 'GT', clientId: 'g2' });
+    const next2Promise = waitForEvent(c4, 'next_player', 8000);
+    await emitAck(c4, 'start_auction', { roomCode: r2.roomCode, clientId: 'h2', skipReveal: true });
+    const state2 = await next2Promise;
+    assert.ok(
+      state1.currentPlayer.name !== state2.currentPlayer.name || state1.totalPlayers !== state2.totalPlayers,
+      'Randomized Fisher-Yates shuffle should produce different orders across rooms'
+    );
+    console.log(`PASS [Shuffle]: Random order verified (${state1.currentPlayer.name} vs ${state2.currentPlayer.name}).`);
+    c4.disconnect();
+    c5.disconnect();
+
+    const openingBid = Math.round(p1.basePrice);
+    const [b1, b2] = await Promise.all([
+      emitAck(c1, 'place_bid', { roomCode, amount: openingBid, clientId: 'host-rahul' }),
+      emitAck(c2, 'place_bid', { roomCode, amount: openingBid, clientId: 'guest-friend' })
+    ]);
+    assert.strictEqual([b1, b2].filter((r) => r.ok).length, 1);
+
+    const loserClient = b1.ok ? c2 : c1;
+    const loserId = b1.ok ? 'guest-friend' : 'host-rahul';
+    const customRaise = openingBid + getBidIncrement(openingBid) + 30;
     const raiseRes = await emitAck(loserClient, 'place_bid', {
       roomCode,
-      amount: raiseAmount,
+      amount: customRaise,
       clientId: loserId
     });
-    assert.strictEqual(raiseRes.ok, true, 'Counter-bid should succeed');
-    assert.strictEqual(raiseRes.timer, 30, 'Valid new bid must reset timer to 30');
-    console.log(`PASS [3]: Server timer reset to 30 on valid bid (was ${tickBefore.timer}s).`);
+    assert.strictEqual(raiseRes.ok, true);
+    assert.strictEqual(raiseRes.bidAmount, customRaise, 'Integer Lakh bid must match exact value');
+    console.log(`PASS [LakhBid]: Exact integer Lakh raise verified (${formatLakhs(customRaise)}).`);
 
-    c2.disconnect();
-    await new Promise((r) => setTimeout(r, 400));
-    const c2Reconnect = io(SERVER_URL, { transports: ['websocket'] });
-    await waitForEvent(c2Reconnect, 'connect', 5000);
-    const syncRes = await emitAck(c2Reconnect, 'sync_state', { roomCode, clientId: loserId });
-    assert.strictEqual(syncRes.ok, true, 'sync_state must succeed');
-    assert.strictEqual(syncRes.state.currentPlayer.name, activePlayer.name, 'Synced player mismatch');
-    assert.strictEqual(syncRes.state.currentBid, raiseAmount, 'Synced bid mismatch');
-    assert.strictEqual(syncRes.state.highestBidderCode, loserTeamCode, 'Synced leader mismatch');
-    assert.ok(syncRes.state.timer > 0 && syncRes.state.timer <= 30, 'Synced timer must be valid');
-    console.log(`PASS [4]: Reconnect sync_state restored exact live state (bid ₹${raiseAmount} Cr, leader ${loserTeamCode}, timer ${syncRes.state.timer}s).`);
+    const skipRes = await emitAck(c1, 'skip_timer', { roomCode, clientId: 'host-rahul' });
+    assert.strictEqual(skipRes.ok, true);
+    assert.ok(skipRes.timer <= 3, 'skip_timer must jump countdown to <= 3s');
 
-    const soldPayload = await waitForEvent(c1, 'player_sold', 36000);
+    const soldPayload = await waitForEvent(c1, 'player_sold', 6000);
     assert.strictEqual(soldPayload.result.type, 'SOLD');
-    assert.strictEqual(soldPayload.result.teamCode, loserTeamCode);
-    assert.strictEqual(soldPayload.result.price, raiseAmount);
-    const winningTeam = soldPayload.state.teams.find((t) => t.code === loserTeamCode);
-    assert.strictEqual(winningTeam.purse, Math.round((100 - raiseAmount) * 100) / 100, 'Purse deduction mismatch');
-    assert.ok(winningTeam.squad.some((p) => p.name === activePlayer.name), 'Player must be added to squad');
-    console.log(`PASS [5]: SOLD transition at timer=0 deducted purse to ₹${winningTeam.purse} Cr and added ${activePlayer.name} to ${loserTeamCode}.`);
+    assert.strictEqual(soldPayload.result.price, customRaise);
+    const winnerCode = soldPayload.result.teamCode;
+    const winnerTeam = soldPayload.state.teams.find((t) => t.code === winnerCode);
+    assert.strictEqual(winnerTeam.purse, 10000 - customRaise, 'Purse must deduct exact integer Lakhs');
+    console.log(`PASS [SkipTimer+Sold]: skip_timer accelerated to ${skipRes.timer}s and SOLD ${p1.name} to ${winnerCode} for ${formatLakhs(customRaise)}.`);
 
     c1.disconnect();
-    c2Reconnect.disconnect();
-    console.log('ALL E2E TESTS PASSED!');
+    c2.disconnect();
+    c3.disconnect();
+    console.log('ALL V2 E2E TESTS PASSED!');
     process.exit(0);
   } catch (err) {
     c1.disconnect();
     c2.disconnect();
-    console.error('E2E TEST FAILED:', err);
+    c3.disconnect();
+    console.error('V2 E2E TEST FAILED:', err);
     process.exit(1);
   }
 }

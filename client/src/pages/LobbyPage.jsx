@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { Check, Copy, Crown, Lock, Play, Users, LogOut } from 'lucide-react';
+import { Check, Copy, Crown, Lock, Play, Users, LogOut, UserX } from 'lucide-react';
 import { ChatPanel } from '../components/ChatPanel';
 import { VoiceChatBar } from '../components/VoiceChatBar';
+import { PlayerAvatar } from '../components/PlayerAvatar';
 
 export function LobbyPage({
   state,
   clientId,
   voice,
   onSelectTeam,
+  onKickPlayer,
   onStartAuction,
   onSendChat,
   onSendReaction,
@@ -136,15 +138,21 @@ export function LobbyPage({
                     )}
                   </div>
 
-                  <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-1.5 text-zinc-300">
-                      <Crown className="w-3.5 h-3.5 text-amber-400" />
-                      <span className="font-semibold text-white">{team.goat.name}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-zinc-400">
+                  <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs gap-2">
+                    <div className="flex items-center gap-2 text-zinc-300 min-w-0">
+                      <PlayerAvatar
+                        name={team.goat.name}
+                        imageUrl={team.goat.imageUrl}
+                        role={team.goat.role}
+                        size="xs"
+                      />
+                      <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="font-semibold text-white truncate">{team.goat.name}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-zinc-400 shrink-0">
                         {team.goat.role}
                       </span>
                     </div>
-                    <span className={`text-[10px] font-semibold ${team.goat.isOverseas ? 'text-red-400' : 'text-zinc-400'}`}>
+                    <span className={`text-[10px] font-semibold shrink-0 ${team.goat.isOverseas ? 'text-red-400' : 'text-zinc-400'}`}>
                       {team.goat.isOverseas ? 'OS' : 'IND'}
                     </span>
                   </div>
@@ -163,18 +171,36 @@ export function LobbyPage({
               {state.participants?.map((p) => (
                 <div
                   key={p.id}
-                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-950/60 border border-white/5 text-xs"
+                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-950/60 border border-white/5 text-xs gap-2"
                 >
-                  <div className="flex items-center gap-2">
-                    <span className={`w-2 h-2 rounded-full ${p.connected ? 'bg-red-500' : 'bg-zinc-600'}`} />
-                    <span className="font-semibold text-white">{p.name}</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${p.connected ? 'bg-red-500' : 'bg-zinc-600'}`}
+                      title={p.connected ? 'Online' : 'Offline'}
+                    />
+                    <span className="font-semibold text-white truncate">{p.name}</span>
+                    {!p.connected && (
+                      <span className="text-[9px] text-zinc-500 font-semibold">Offline</span>
+                    )}
                     {p.id === state.hostId && (
-                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 shrink-0">
                         HOST
                       </span>
                     )}
                   </div>
-                  <span className="font-mono font-bold text-red-400">{p.teamCode || 'Picking...'}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono font-bold text-red-400">{p.teamCode || 'Picking...'}</span>
+                    {isHost && p.id !== state.hostId && (
+                      <button
+                        type="button"
+                        onClick={() => onKickPlayer(p.id)}
+                        className="p-1 rounded-lg bg-zinc-900 hover:bg-red-600/25 text-zinc-500 hover:text-red-400 border border-white/5 hover:border-red-500/40 transition"
+                        title={`Kick ${p.name}`}
+                      >
+                        <UserX className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

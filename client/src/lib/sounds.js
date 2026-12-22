@@ -1,0 +1,80 @@
+let sharedCtx = null;
+
+function getCtx() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedCtx || sharedCtx.state === 'closed') {
+    sharedCtx = new AudioCtx();
+  }
+  if (sharedCtx.state === 'suspended') {
+    sharedCtx.resume().catch(() => {});
+  }
+  return sharedCtx;
+}
+
+export function playBidSound(enabled = true) {
+  if (!enabled) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(520, now);
+  osc.frequency.exponentialRampToValueAtTime(760, now + 0.08);
+  gain.gain.setValueAtTime(0.08, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.15);
+}
+
+export function playSoldSound(enabled = true) {
+  if (!enabled) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+
+  const thud = ctx.createOscillator();
+  const thudGain = ctx.createGain();
+  thud.type = 'sine';
+  thud.frequency.setValueAtTime(160, now);
+  thud.frequency.exponentialRampToValueAtTime(48, now + 0.25);
+  thudGain.gain.setValueAtTime(0.28, now);
+  thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+  thud.connect(thudGain);
+  thudGain.connect(ctx.destination);
+  thud.start(now);
+  thud.stop(now + 0.32);
+
+  const chime = ctx.createOscillator();
+  const chimeGain = ctx.createGain();
+  chime.type = 'triangle';
+  chime.frequency.setValueAtTime(660, now + 0.05);
+  chime.frequency.setValueAtTime(880, now + 0.14);
+  chimeGain.gain.setValueAtTime(0.08, now + 0.05);
+  chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+  chime.connect(chimeGain);
+  chimeGain.connect(ctx.destination);
+  chime.start(now + 0.05);
+  chime.stop(now + 0.46);
+}
+
+export function playUnsoldSound(enabled = true) {
+  if (!enabled) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(210, now);
+  osc.frequency.exponentialRampToValueAtTime(110, now + 0.22);
+  gain.gain.setValueAtTime(0.05, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.26);
+}

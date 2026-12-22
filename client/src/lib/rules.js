@@ -1,35 +1,41 @@
 export const MAX_SQUAD_SIZE = 11;
 export const MAX_OVERSEAS = 4;
-export const MIN_SLOT_RESERVE = 0.5;
+export const MIN_SLOT_RESERVE = 20;
 export const MAX_BAT = 5;
 export const MAX_BOWL = 5;
 export const MAX_ALL = 4;
 export const MIN_BOWLING_OPTIONS = 3;
 
-export function roundCr(v) {
-  return Math.round(v * 100) / 100;
+export function formatCr(lakhs) {
+  const n = Math.round(Number(lakhs || 0));
+  if (n < 100) return `₹${n} L`;
+  const cr = n / 100;
+  return `₹${cr.toFixed(2).replace(/\.00$/, '')} Cr`;
 }
 
-export function formatCr(v) {
-  const n = Number(v || 0);
-  return `₹${n % 1 === 0 ? n.toFixed(0) : n.toFixed(2).replace(/0$/, '')} Cr`;
-}
-
-export function getBidIncrement(currentBid) {
-  if (currentBid < 2) return 0.2;
-  if (currentBid < 10) return 0.5;
-  return 1.0;
+export function getBidIncrement(currentBidLakhs) {
+  const v = Math.round(Number(currentBidLakhs || 0));
+  if (v < 100) return 10;
+  if (v < 200) return 20;
+  if (v < 500) return 25;
+  if (v < 1000) return 50;
+  return 100;
 }
 
 export function checkClientBidEligibility({ team, player, bidAmount, currentBid, highestBidderCode }) {
   if (!team || !player) return { ok: false, reason: 'Waiting for player' };
-  const amount = roundCr(Number(bidAmount));
+  if (team.disqualified) return { ok: false, reason: team.disqualifiedReason || 'Team is disqualified' };
+
+  const amount = Math.round(Number(bidAmount));
+  if (!Number.isFinite(amount) || amount <= 0) return { ok: false, reason: 'Enter a valid bid amount' };
+
   if (highestBidderCode && highestBidderCode === team.code) {
     return { ok: false, reason: 'Already highest bidder' };
   }
+
   const minNext = highestBidderCode
-    ? roundCr(currentBid + getBidIncrement(currentBid))
-    : roundCr(player.basePrice);
+    ? Math.round(currentBid) + getBidIncrement(currentBid)
+    : Math.round(player.basePrice);
   if (amount < minNext) {
     return { ok: false, reason: `Minimum bid is ${formatCr(minNext)}` };
   }
@@ -69,9 +75,17 @@ export function checkClientBidEligibility({ team, player, bidAmount, currentBid,
     return { ok: false, reason: `Need ${neededBowling} BOWL/ALL in remaining ${slotsLeftAfter} slot(s)` };
   }
 
-  const minReserve = roundCr(slotsLeftAfter * MIN_SLOT_RESERVE);
-  if (roundCr(team.purse - amount) < minReserve) {
-    return { ok: false, reason: 'Insufficient purse for remaining slots' };
+  const purse = Math.round(team.purse);
+  if (amount > purse) {
+    return { ok: false, reason: `Insufficient purse (${formatCr(purse)} left)` };
+  }
+
+  const minReserve = slotsLeftAfter * MIN_SLOT_RESERVE;
+  if (purse - amount < minReserve) {
+    return {
+      ok: false,
+      reason: `Insufficient purse for remaining slots (keep ${formatCr(minReserve)})`
+    };
   }
 
   return { ok: true, reason: '' };

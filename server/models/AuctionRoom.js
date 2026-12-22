@@ -7,9 +7,11 @@ const squadPlayerSchema = new mongoose.Schema(
     role: { type: String, enum: ['BAT', 'BOWL', 'ALL', 'WK'] },
     country: String,
     isOverseas: Boolean,
+    pool: String,
     basePrice: Number,
     soldPrice: Number,
     rating: Number,
+    imageUrl: String,
     isGoat: { type: Boolean, default: false },
     stats: {
       matches: Number,
@@ -30,10 +32,12 @@ const teamSchema = new mongoose.Schema(
     shortName: String,
     ownerId: String,
     ownerName: String,
-    purse: { type: Number, default: 100 },
+    purse: { type: Number, default: 10000 },
     totalSpent: { type: Number, default: 0 },
     overseasCount: { type: Number, default: 0 },
     squadStrength: { type: Number, default: 0 },
+    disqualified: { type: Boolean, default: false },
+    disqualifiedReason: { type: String, default: '' },
     squad: [squadPlayerSchema]
   },
   { _id: false }
@@ -71,7 +75,7 @@ const auctionRoomSchema = new mongoose.Schema(
     hostName: { type: String, required: true },
     status: {
       type: String,
-      enum: ['LOBBY', 'REVEAL', 'LIVE', 'PAUSED', 'COMPLETED'],
+      enum: ['LOBBY', 'REVEAL', 'LIVE', 'PAUSED', 'ACCELERATED_READY', 'COMPLETED'],
       default: 'LOBBY'
     },
     teams: [teamSchema],
@@ -80,6 +84,7 @@ const auctionRoomSchema = new mongoose.Schema(
     chatLog: [chatMessageSchema],
     currentIndex: { type: Number, default: 0 },
     totalPlayers: { type: Number, default: 0 },
+    round: { type: Number, default: 1 },
     completedAt: Date
   },
   { timestamps: true }
