@@ -33,7 +33,13 @@ function waitForEvent(socket, event, timeoutMs = 15000) {
 }
 
 function testRuleEngineAndPool() {
-  assert.ok(SEED_PLAYERS.length >= 160, `Expected >= 160 players, got ${SEED_PLAYERS.length}`);
+  assert.ok(SEED_PLAYERS.length >= 210, `Expected >= 210 players, got ${SEED_PLAYERS.length}`);
+  assert.ok(SEED_PLAYERS.some((p) => p.name === 'Vaibhav Sooryavanshi'), 'Vaibhav Sooryavanshi must be in pool');
+  for (const star of ['Ayush Mhatre', 'Prashant Veer', 'Kartik Sharma', 'Urvil Patel', 'Musheer Khan', 'Zeeshan Ansari', 'Lhuan-dre Pretorius', 'Auqib Dar', 'Vicky Ostwal', 'Prince Yadav']) {
+    assert.ok(SEED_PLAYERS.some((p) => p.name === star), `2026 young star missing: ${star}`);
+  }
+  const uniqueNames = new Set(SEED_PLAYERS.map((p) => p.name));
+  assert.strictEqual(uniqueNames.size, SEED_PLAYERS.length, 'No duplicate player names allowed');
   assert.ok(SEED_PLAYERS.every((p) => Number.isInteger(p.basePrice) && p.basePrice >= 20), 'Base prices must be integer Lakhs >= 20');
   assert.strictEqual(getBidIncrement(20), 10);
   assert.strictEqual(getBidIncrement(120), 20);
@@ -186,6 +192,7 @@ async function run() {
     assert.strictEqual(startRes.ok, true);
     assert.ok(startRes.poolSize >= 160, 'Room pool must have >= 160 players');
     const state1 = await next1Promise;
+    assert.strictEqual(state1.timer, 30, 'New player timer must start at 30s');
     const p1 = state1.currentPlayer;
 
     const c4 = io(SERVER_URL, { transports: ['websocket'] });
@@ -203,6 +210,35 @@ async function run() {
       'Randomized Fisher-Yates shuffle should produce different orders across rooms'
     );
     console.log(`PASS [Shuffle]: Random order verified (${state1.currentPlayer.name} vs ${state2.currentPlayer.name}).`);
+
+    await emitAck(c1, 'voice_join', { roomCode, clientId: 'host-rahul', muted: true });
+    await emitAck(c2, 'voice_join', { roomCode, clientId: 'guest-friend', muted: true });
+    await emitAck(c4, 'voice_join', { roomCode: r2.roomCode, clientId: 'h2', muted: true });
+
+    let leakedToOtherRoom = false;
+    c4.once('voice_offer', () => { leakedToOtherRoom = true; });
+    const offerReceived = waitForEvent(c2, 'voice_offer', 4000);
+    c1.emit('voice_offer', { roomCode, targetSocketId: c2.id, offer: { type: 'offer', sdp: 'v=0' } });
+    c1.emit('voice_offer', { roomCode, targetSocketId: c4.id, offer: { type: 'offer', sdp: 'leaked' } });
+    const gotOffer = await offerReceived;
+    assert.strictEqual(gotOffer.fromSocketId, c1.id);
+    await new Promise((r) => setTimeout(r, 250));
+    assert.strictEqual(leakedToOtherRoom, false, 'voice_offer must NOT leak across rooms');
+
+    const answerReceived = waitForEvent(c1, 'voice_answer', 4000);
+    c2.emit('voice_answer', { roomCode, targetSocketId: c1.id, answer: { type: 'answer', sdp: 'v=0' } });
+    await answerReceived;
+
+    const iceReceived = waitForEvent(c2, 'voice_ice_candidate', 4000);
+    c1.emit('voice_ice_candidate', { roomCode, targetSocketId: c2.id, candidate: { candidate: 'c1' } });
+    await iceReceived;
+
+    const voiceStatePromise = waitForEvent(c2, 'voice_state', 4000);
+    c1.emit('voice_state', { roomCode, muted: false, deafened: false });
+    const vs = await voiceStatePromise;
+    assert.ok(vs.peers.some((p) => p.clientId === 'host-rahul' && p.muted === false));
+    console.log('PASS [Voice]: Room-scoped voice_offer, voice_answer, voice_ice_candidate, voice_state verified.');
+
     c4.disconnect();
     c5.disconnect();
 
@@ -223,7 +259,8 @@ async function run() {
     });
     assert.strictEqual(raiseRes.ok, true);
     assert.strictEqual(raiseRes.bidAmount, customRaise, 'Integer Lakh bid must match exact value');
-    console.log(`PASS [LakhBid]: Exact integer Lakh raise verified (${formatLakhs(customRaise)}).`);
+    assert.strictEqual(raiseRes.timer, 30, 'Valid bid must reset timer to 30s');
+    console.log(`PASS [LakhBid+30s]: Exact integer Lakh raise (${formatLakhs(customRaise)}) reset timer to 30s.`);
 
     const skipRes = await emitAck(c1, 'skip_timer', { roomCode, clientId: 'host-rahul' });
     assert.strictEqual(skipRes.ok, true);

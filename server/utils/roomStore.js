@@ -42,7 +42,7 @@ export function createRoomObject({ roomCode, hostId, hostName }) {
     highestBidderName: null,
     bidHistory: [],
     round: 1,
-    timer: 10,
+    timer: 30,
     timerInterval: null,
     revealTimeout: null,
     lastResult: null,

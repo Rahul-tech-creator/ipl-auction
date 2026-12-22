@@ -65,6 +65,7 @@ export function AuctionRoomPage({
   const isPaused = state.status === 'PAUSED';
   const isAcceleratedReady = state.status === 'ACCELERATED_READY';
   const timer = state.timer ?? 0;
+  const isTimerWarning = timer <= 10 && timer > 3 && !isPaused;
   const isTimerUrgent = timer > 0 && timer <= 3 && !isPaused;
 
   const gavelLabel = isPaused
@@ -73,7 +74,9 @@ export function AuctionRoomPage({
       ? 'GOING TWICE!'
       : timer <= 3 && timer > 0
         ? 'GOING ONCE...'
-        : 'SEC';
+        : isTimerWarning
+          ? 'HURRY'
+          : 'SEC';
 
   const currentBid = Math.round(state.currentBid || player?.basePrice || 0);
   const step = getBidIncrement(currentBid);
@@ -294,9 +297,11 @@ export function AuctionRoomPage({
                     className={`flex flex-col items-center justify-center w-24 h-24 rounded-2xl border-2 transition shrink-0 ${
                       isTimerUrgent
                         ? 'border-red-500 bg-red-600/25 text-red-400 animate-timerPulse'
-                        : isPaused
-                          ? 'border-amber-500/50 bg-amber-500/10 text-amber-400'
-                          : 'border-white/15 bg-zinc-950/80 text-white'
+                        : isTimerWarning
+                          ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
+                          : isPaused
+                            ? 'border-amber-500/50 bg-amber-500/10 text-amber-400'
+                            : 'border-white/15 bg-zinc-950/80 text-white'
                     }`}
                   >
                     <Clock className="w-3.5 h-3.5 mb-0.5 opacity-70" />

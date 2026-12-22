@@ -16,7 +16,7 @@ import { TEAM_MAP } from '../data/teams.js';
 import { validateBid, formatLakhs, getTeamStats, computeSquadStrength } from '../utils/rules.js';
 import { parseCookies, SESSION_COOKIE_NAME, getSessionByToken } from '../utils/auth.js';
 
-const TIMER_SECONDS = 10;
+const TIMER_SECONDS = 30;
 const REVEAL_MS = 3200;
 const STAMP_DELAY_MS = 1600;
 
@@ -630,7 +630,7 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
       ack?.({ ok: true, state });
     });
 
-    socket.on('voice_join', ({ roomCode, clientId, muted = false } = {}, ack) => {
+    socket.on('voice_join', ({ roomCode, clientId, muted = true, deafened = false } = {}, ack) => {
       const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
       const playerId = String(clientId || socket.data.clientId || socket.id).trim();
       const room = getRoom(code);
@@ -642,14 +642,17 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
         clientId: playerId,
         name: participant?.name || socket.data.authUser?.displayName || 'Guest',
         teamCode: participant?.teamCode || null,
-        muted: Boolean(muted)
+        muted: Boolean(muted),
+        deafened: Boolean(deafened)
       };
 
       const existingPeers = Array.from(room.voicePeers.values()).filter((p) => p.socketId !== socket.id);
       room.voicePeers.set(socket.id, peer);
+      const peerList = Array.from(room.voicePeers.values());
 
       socket.to(code).emit('voice_peer_joined', peer);
-      io.to(code).emit('voice_peers', Array.from(room.voicePeers.values()));
+      io.to(code).emit('voice_peers', peerList);
+      io.to(code).emit('voice_state', { peers: peerList });
       ack?.({ ok: true, peers: existingPeers });
     });
 
@@ -658,8 +661,10 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
       const room = getRoom(code);
       if (room && room.voicePeers.has(socket.id)) {
         room.voicePeers.delete(socket.id);
+        const peerList = Array.from(room.voicePeers.values());
         socket.to(code).emit('voice_peer_left', { socketId: socket.id });
-        io.to(code).emit('voice_peers', Array.from(room.voicePeers.values()));
+        io.to(code).emit('voice_peers', peerList);
+        io.to(code).emit('voice_state', { peers: peerList });
       }
       ack?.({ ok: true });
     });
@@ -671,8 +676,48 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
       const peer = room.voicePeers.get(socket.id);
       if (peer) {
         peer.muted = Boolean(muted);
-        io.to(code).emit('voice_peers', Array.from(room.voicePeers.values()));
+        const peerList = Array.from(room.voicePeers.values());
+        io.to(code).emit('voice_peers', peerList);
+        io.to(code).emit('voice_state', { peers: peerList });
       }
+    });
+
+    socket.on('voice_state', ({ roomCode, muted, deafened } = {}) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      const room = getRoom(code);
+      if (!room) return;
+      const peer = room.voicePeers.get(socket.id);
+      if (peer) {
+        if (typeof muted === 'boolean') peer.muted = muted;
+        if (typeof deafened === 'boolean') peer.deafened = deafened;
+        const peerList = Array.from(room.voicePeers.values());
+        io.to(code).emit('voice_peers', peerList);
+        io.to(code).emit('voice_state', { peers: peerList });
+      }
+    });
+
+    socket.on('voice_offer', ({ roomCode, targetSocketId, offer } = {}) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      if (!code || !targetSocketId || !offer) return;
+      const room = getRoom(code);
+      if (!room || !room.voicePeers.has(socket.id) || !room.voicePeers.has(targetSocketId)) return;
+      io.to(targetSocketId).emit('voice_offer', { fromSocketId: socket.id, roomCode: code, offer });
+    });
+
+    socket.on('voice_answer', ({ roomCode, targetSocketId, answer } = {}) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      if (!code || !targetSocketId || !answer) return;
+      const room = getRoom(code);
+      if (!room || !room.voicePeers.has(socket.id) || !room.voicePeers.has(targetSocketId)) return;
+      io.to(targetSocketId).emit('voice_answer', { fromSocketId: socket.id, roomCode: code, answer });
+    });
+
+    socket.on('voice_ice_candidate', ({ roomCode, targetSocketId, candidate } = {}) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      if (!code || !targetSocketId || !candidate) return;
+      const room = getRoom(code);
+      if (!room || !room.voicePeers.has(socket.id) || !room.voicePeers.has(targetSocketId)) return;
+      io.to(targetSocketId).emit('voice_ice_candidate', { fromSocketId: socket.id, roomCode: code, candidate });
     });
 
     socket.on('voice_audio', ({ roomCode, clientId, pcm, sampleRate } = {}) => {

@@ -38,7 +38,9 @@ function downsampleToInt16(float32Buffer, inputRate, outputRate) {
 
 export function useVoiceChat({ roomCode, clientId, initialPeers = [] }) {
   const [joined, setJoined] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const [deafened, setDeafened] = useState(false);
+  const [micReady, setMicReady] = useState(false);
   const [peers, setPeers] = useState(initialPeers);
   const [micLevel, setMicLevel] = useState(0);
   const [speakingIds, setSpeakingIds] = useState([]);
@@ -46,7 +48,8 @@ export function useVoiceChat({ roomCode, clientId, initialPeers = [] }) {
   const [error, setError] = useState('');
 
   const joinedRef = useRef(false);
-  const mutedRef = useRef(false);
+  const mutedRef = useRef(true);
+  const deafenedRef = useRef(false);
   const roomCodeRef = useRef(roomCode);
   const clientIdRef = useRef(clientId);
 
@@ -117,6 +120,7 @@ export function useVoiceChat({ roomCode, clientId, initialPeers = [] }) {
       micStreamRef.current.getTracks().forEach((t) => t.stop());
       micStreamRef.current = null;
     }
+    setMicReady(false);
     setMicLevel(0);
   }, []);
 
@@ -137,8 +141,12 @@ export function useVoiceChat({ roomCode, clientId, initialPeers = [] }) {
       setPeers(Array.isArray(list) ? list : []);
     };
 
+    const onVoiceState = ({ peers: list } = {}) => {
+      if (Array.isArray(list)) setPeers(list);
+    };
+
     const onVoiceAudio = ({ fromSocketId, pcm, sampleRate }) => {
-      if (!joinedRef.current || !pcm) return;
+      if (!joinedRef.current || deafenedRef.current || !pcm) return;
       const ctx = ensurePlaybackContext();
       if (!ctx) return;
       if (ctx.state === 'suspended') {
@@ -184,11 +192,13 @@ export function useVoiceChat({ roomCode, clientId, initialPeers = [] }) {
     };
 
     socket.on('voice_peers', onVoicePeers);
+    socket.on('voice_state', onVoiceState);
     socket.on('voice_audio', onVoiceAudio);
     socket.on('voice_peer_left', onPeerLeft);
 
     return () => {
       socket.off('voice_peers', onVoicePeers);
+      socket.off('voice_state', onVoiceState);
       socket.off('voice_audio', onVoiceAudio);
       socket.off('voice_peer_left', onPeerLeft);
     };
@@ -199,36 +209,50 @@ export function useVoiceChat({ roomCode, clientId, initialPeers = [] }) {
       socket.emit('voice_leave', { roomCode: roomCodeRef.current });
     }
     joinedRef.current = false;
-    mutedRef.current = false;
+    mutedRef.current = true;
+    deafenedRef.current = false;
     setJoined(false);
-    setMuted(false);
+    setMuted(true);
+    setDeafened(false);
     setSpeakingIds([]);
     nextPlayTimeRef.current.clear();
     stopCapture();
   }, [stopCapture]);
 
   useEffect(() => {
-    if (!roomCode && joinedRef.current) {
-      leaveVoice();
-    }
-  }, [roomCode, leaveVoice]);
-
-  const joinVoice = useCallback(async () => {
-    setError('');
-    if (!roomCodeRef.current) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setError('Microphone API not supported. Use HTTPS or localhost.');
+    if (!roomCode) {
+      if (joinedRef.current) leaveVoice();
       return;
     }
 
+    if (!joinedRef.current) {
+      mutedRef.current = true;
+      deafenedRef.current = false;
+      setMuted(true);
+      setDeafened(false);
+      ensurePlaybackContext();
+      socket.emit(
+        'voice_join',
+        { roomCode, clientId: clientIdRef.current, muted: true, deafened: false },
+        (res) => {
+          if (res?.ok) {
+            joinedRef.current = true;
+            setJoined(true);
+          }
+        }
+      );
+    }
+  }, [roomCode, ensurePlaybackContext, leaveVoice]);
+
+  const startMicCapture = useCallback(async () => {
+    setError('');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setError('Microphone API not supported. Use HTTPS or localhost.');
+      return false;
+    }
     const playCtx = ensurePlaybackContext();
     if (playCtx && playCtx.state === 'suspended') {
-      try {
-        await playCtx.resume();
-        setAudioBlocked(false);
-      } catch {
-        setAudioBlocked(true);
-      }
+      playCtx.resume().then(() => setAudioBlocked(false)).catch(() => setAudioBlocked(true));
     }
 
     try {
@@ -283,50 +307,81 @@ export function useVoiceChat({ roomCode, clientId, initialPeers = [] }) {
       sourceNode.connect(processor);
       processor.connect(silentGain);
       silentGain.connect(captureCtx.destination);
-
-      socket.emit('voice_join', { roomCode: roomCodeRef.current, clientId: clientIdRef.current, muted: false }, (res) => {
-        if (!res?.ok) {
-          stopCapture();
-          setError(res?.error || 'Could not join voice chat');
-          return;
-        }
-        joinedRef.current = true;
-        mutedRef.current = false;
-        setJoined(true);
-        setMuted(false);
-      });
+      setMicReady(true);
+      return true;
     } catch {
       stopCapture();
-      setError('Microphone permission denied. Allow mic access in browser settings.');
+      setError('Microphone permission denied. Allow mic access to speak.');
+      return false;
     }
   }, [ensurePlaybackContext, stopCapture]);
 
-  const toggleMute = useCallback(() => {
-    const nextMuted = !mutedRef.current;
-    mutedRef.current = nextMuted;
-    setMuted(nextMuted);
-    if (micStreamRef.current) {
-      micStreamRef.current.getAudioTracks().forEach((track) => {
-        track.enabled = !nextMuted;
+  const toggleMute = useCallback(async () => {
+    setError('');
+    unlockAudio();
+
+    if (!roomCodeRef.current) return;
+
+    if (mutedRef.current) {
+      if (!micStreamRef.current) {
+        const ok = await startMicCapture();
+        if (!ok) return;
+      } else {
+        micStreamRef.current.getAudioTracks().forEach((track) => {
+          track.enabled = true;
+        });
+      }
+      mutedRef.current = false;
+      setMuted(false);
+      socket.emit('voice_state', {
+        roomCode: roomCodeRef.current,
+        muted: false,
+        deafened: deafenedRef.current
+      });
+    } else {
+      mutedRef.current = true;
+      setMuted(true);
+      setMicLevel(0);
+      if (micStreamRef.current) {
+        micStreamRef.current.getAudioTracks().forEach((track) => {
+          track.enabled = false;
+        });
+      }
+      socket.emit('voice_state', {
+        roomCode: roomCodeRef.current,
+        muted: true,
+        deafened: deafenedRef.current
       });
     }
-    if (nextMuted) setMicLevel(0);
+  }, [startMicCapture, unlockAudio]);
+
+  const toggleDeafen = useCallback(() => {
+    const nextDeafened = !deafenedRef.current;
+    deafenedRef.current = nextDeafened;
+    setDeafened(nextDeafened);
+    if (!nextDeafened) unlockAudio();
     if (roomCodeRef.current) {
-      socket.emit('voice_mute_status', { roomCode: roomCodeRef.current, muted: nextMuted });
+      socket.emit('voice_state', {
+        roomCode: roomCodeRef.current,
+        muted: mutedRef.current,
+        deafened: nextDeafened
+      });
     }
-  }, []);
+  }, [unlockAudio]);
 
   return {
     joined,
     muted,
+    deafened,
+    micReady,
     peers,
     micLevel,
     speakingIds,
     audioBlocked,
     error,
-    joinVoice,
     leaveVoice,
     toggleMute,
+    toggleDeafen,
     unlockAudio
   };
 }
