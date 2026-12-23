@@ -276,11 +276,91 @@ export function analyzeTeam(team) {
     squadBalance,
     benchDepthBonus,
     overallPower,
+    bestXIIds: xiSquad.map((p) => p.id || p.name),
+    benchIds: fullSquad.filter((p) => !xiSet || !xiSet.has(p.id || p.name)).map((p) => p.id || p.name),
     tier,
     strengths: strengths.slice(0, 2),
     weaknesses: weaknesses.slice(0, 2),
     disqualified: dq.disqualified,
     disqualifiedReason: dq.reason
+  };
+}
+
+export function simulateSeason(teams) {
+  const enriched = enrichTeamsWithPredictions(teams || []);
+  const qualified = enriched.filter((t) => !t.disqualified);
+  if (qualified.length < 2) {
+    return { standings: [], matches: [], championCode: null, runnerUpCode: null };
+  }
+
+  const rows = new Map(
+    qualified.map((t) => [
+      t.code,
+      {
+        code: t.code,
+        name: t.name,
+        ownerName: t.ownerName,
+        played: 0,
+        won: 0,
+        lost: 0,
+        pts: 0,
+        runsFor: 0,
+        runsAgainst: 0,
+        nrr: 0
+      }
+    ])
+  );
+
+  const matches = [];
+  for (let i = 0; i < qualified.length; i += 1) {
+    for (let j = i + 1; j < qualified.length; j += 1) {
+      const a = qualified[i];
+      const b = qualified[j];
+      const pA = a.analysis?.overallPower ?? 75;
+      const pB = b.analysis?.overallPower ?? 75;
+      const winProbA = 1 / (1 + Math.exp(-(pA - pB) / 5.0));
+      const aWins = Math.random() < winProbA;
+      const winner = aWins ? a : b;
+      const loser = aWins ? b : a;
+
+      const baseScore = 165 + Math.round((Math.max(pA, pB) - 75) * 1.4);
+      const margin = 4 + Math.floor(Math.random() * 28);
+      const winRuns = Math.max(130, baseScore + Math.floor(Math.random() * 22));
+      const loseRuns = Math.max(105, winRuns - margin);
+
+      const rW = rows.get(winner.code);
+      const rL = rows.get(loser.code);
+      rW.played += 1; rW.won += 1; rW.pts += 2; rW.runsFor += winRuns; rW.runsAgainst += loseRuns;
+      rL.played += 1; rL.lost += 1; rL.runsFor += loseRuns; rL.runsAgainst += winRuns;
+
+      matches.push({
+        id: `${a.code}-${b.code}`,
+        teamACode: a.code,
+        teamBCode: b.code,
+        winnerCode: winner.code,
+        loserCode: loser.code,
+        summary: `${winner.code} beat ${loser.code} by ${margin} runs`
+      });
+    }
+  }
+
+  const standings = Array.from(rows.values())
+    .map((r) => ({
+      ...r,
+      nrr: r.played > 0 ? Math.round(((r.runsFor - r.runsAgainst) / (r.played * 20)) * 1000) / 1000 : 0
+    }))
+    .sort((a, b) => {
+      if (b.pts !== a.pts) return b.pts - a.pts;
+      if (b.nrr !== a.nrr) return b.nrr - a.nrr;
+      return b.won - a.won;
+    });
+
+  return {
+    standings,
+    matches,
+    championCode: standings[0]?.code || null,
+    runnerUpCode: standings[1]?.code || null,
+    simulatedAt: Date.now()
   };
 }
 

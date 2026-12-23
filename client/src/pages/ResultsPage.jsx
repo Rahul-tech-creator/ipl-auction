@@ -1,13 +1,14 @@
-import { useState } from 'react';
-import { ArrowLeft, Crown, Trophy, ShieldCheck, ShieldX, TrendingUp, AlertTriangle, Play } from 'lucide-react';
+import { ArrowLeft, Crown, Trophy, ShieldCheck, ShieldX, TrendingUp, AlertTriangle, Sparkles } from 'lucide-react';
 import { formatCr } from '../lib/rules';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 
-function MetricBar({ label, value, color = 'bg-red-500' }) {
+function MetricBar({ label, value, weightLabel, color = 'bg-red-500' }) {
   return (
     <div>
       <div className="flex items-center justify-between text-[11px] mb-1">
-        <span className="text-zinc-400 font-medium">{label}</span>
+        <span className="text-zinc-400 font-medium">
+          {label} {weightLabel && <span className="text-[9px] text-zinc-500">({weightLabel})</span>}
+        </span>
         <span className="text-white font-bold">{value}/100</span>
       </div>
       <div className="h-1.5 rounded-full bg-zinc-950 border border-white/5 overflow-hidden">
@@ -24,8 +25,40 @@ function tierBadgeStyle(tier) {
   return 'bg-white/5 text-zinc-300 border-white/15';
 }
 
-export function ResultsPage({ state, clientId, onPlayTournament, onBackHome }) {
-  const [formatOvers, setFormatOvers] = useState(5);
+function RoleGroup({ title, players, badgeColor = 'text-zinc-300' }) {
+  if (!players || players.length === 0) return null;
+  return (
+    <div>
+      <div className={`text-[10px] font-black uppercase tracking-wider mb-1.5 ${badgeColor}`}>
+        {title} ({players.length})
+      </div>
+      <div className="space-y-1">
+        {players.map((p, idx) => (
+          <div
+            key={`${p.name}-${idx}`}
+            className="flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-950/55 border border-white/5 text-xs"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <PlayerAvatar name={p.name} imageUrl={p.imageUrl} role={p.role} size="xs" />
+              <span className="font-semibold text-white truncate">{p.name}</span>
+              {p.isGoat && (
+                <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 shrink-0">
+                  <Crown className="w-2.5 h-2.5" /> GOAT
+                </span>
+              )}
+              {p.isOverseas && <span className="text-[10px] text-red-400 font-bold shrink-0">OS</span>}
+            </div>
+            <span className="font-bold text-amber-400 shrink-0 ml-2">
+              {p.isGoat ? 'Retained' : formatCr(p.soldPrice)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function ResultsPage({ state, clientId, onSimulateSeason, onBackHome }) {
   const allTeams = [...(state.teams || [])];
   const qualified = allTeams
     .filter((t) => !t.disqualified)
@@ -35,6 +68,7 @@ export function ResultsPage({ state, clientId, onPlayTournament, onBackHome }) {
 
   const winner = qualified[0];
   const runnerUp = qualified[1];
+  const sim = state.seasonSimulation;
 
   return (
     <div className="min-h-screen px-4 py-8 max-w-7xl mx-auto">
@@ -45,32 +79,22 @@ export function ResultsPage({ state, clientId, onPlayTournament, onBackHome }) {
             Auction Complete • Room {state.roomCode}
           </div>
           <h1 className="text-3xl sm:text-5xl font-black text-white">
-            Team Analysis & <span className="text-red-500">Predictions</span>
+            Team Analysis & <span className="text-red-500">Winner Predictions</span>
           </h1>
           <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-            Deep cricket projection across Batting Power, Bowling Attack, All-Rounder Depth & Balance.
+            Evaluated on each team&apos;s best valid Playing XI (max 4 OS, min 1 WK) plus Bench Depth bonus.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {onPlayTournament && isHost && qualified.length >= 2 && (
-            <div className="flex items-center gap-2 glass-subtle px-2.5 py-1.5 rounded-xl">
-              <select
-                value={formatOvers}
-                onChange={(e) => setFormatOvers(Number(e.target.value))}
-                className="bg-zinc-950 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-amber-400 font-bold"
-              >
-                <option value={2}>2-Over Blitz</option>
-                <option value={5}>5-Over Classic</option>
-                <option value={10}>10-Over Full</option>
-              </select>
-              <button
-                onClick={() => onPlayTournament(formatOvers)}
-                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-black flex items-center gap-1.5 transition"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" /> Play Tournament
-              </button>
-            </div>
+          {onSimulateSeason && isHost && qualified.length >= 2 && (
+            <button
+              onClick={onSimulateSeason}
+              className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black flex items-center gap-1.5 transition shadow-lg shadow-amber-900/25 active:scale-95"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>{sim ? 'Re-Simulate Season' : 'Simulate Season'}</span>
+            </button>
           )}
           <button
             onClick={onBackHome}
@@ -82,24 +106,77 @@ export function ResultsPage({ state, clientId, onPlayTournament, onBackHome }) {
         </div>
       </div>
 
+      {sim && sim.standings?.length > 0 && (
+        <div className="glass-card rounded-3xl p-5 sm:p-6 mb-8 border-amber-500/40">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div className="flex items-center gap-2">
+              <Trophy className="w-5 h-5 text-amber-400" />
+              <h2 className="text-lg font-black text-white">
+                Instant Season Simulation — Champion:{' '}
+                <span className="text-amber-400">{sim.championCode}</span>
+              </h2>
+            </div>
+            {sim.runnerUpCode && (
+              <span className="text-xs text-zinc-400">
+                Runner-Up: <strong className="text-red-400">{sim.runnerUpCode}</strong>
+              </span>
+            )}
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="text-[10px] uppercase text-zinc-500 border-b border-white/10">
+                <tr>
+                  <th className="px-3 py-2">#</th>
+                  <th className="px-3 py-2">Team</th>
+                  <th className="px-2 py-2 text-center">M</th>
+                  <th className="px-2 py-2 text-center">W</th>
+                  <th className="px-2 py-2 text-center">L</th>
+                  <th className="px-2 py-2 text-center">Pts</th>
+                  <th className="px-3 py-2 text-right">NRR</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {sim.standings.map((row, idx) => (
+                  <tr key={row.code} className={idx === 0 ? 'bg-amber-500/10' : ''}>
+                    <td className="px-3 py-2.5 font-mono text-zinc-400">{idx + 1}</td>
+                    <td className="px-3 py-2.5">
+                      <span className="font-black text-white">{row.code}</span>
+                      <span className="text-zinc-500 text-[10px] ml-2">{row.ownerName}</span>
+                    </td>
+                    <td className="px-2 py-2.5 text-center text-zinc-300">{row.played}</td>
+                    <td className="px-2 py-2.5 text-center text-white font-bold">{row.won}</td>
+                    <td className="px-2 py-2.5 text-center text-zinc-400">{row.lost}</td>
+                    <td className="px-2 py-2.5 text-center text-amber-400 font-black">{row.pts}</td>
+                    <td className="px-3 py-2.5 text-right font-mono text-zinc-300">
+                      {row.nrr >= 0 ? `+${row.nrr.toFixed(3)}` : row.nrr.toFixed(3)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {winner && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
           <div className="glass-card rounded-3xl p-6 border-amber-500/40 relative overflow-hidden">
             <div className="absolute -top-12 -right-12 w-36 h-36 bg-amber-500/15 rounded-full blur-3xl" />
             <div className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest text-amber-400 mb-2">
-              <Crown className="w-4 h-4" /> Predicted League Winner
+              <Crown className="w-4 h-4" /> #1 Predicted Champion
             </div>
             <div className="text-2xl sm:text-3xl font-black text-white">{winner.name}</div>
             <div className="text-xs text-zinc-400 mt-1">
               Owned by <strong className="text-white">{winner.ownerName}</strong> • {winner.code}
             </div>
-            <div className="flex items-center gap-4 mt-4 pt-4 border-t border-white/10 text-xs">
+            <div className="flex items-center gap-6 mt-4 pt-4 border-t border-white/10 text-xs">
               <div>
                 <div className="text-zinc-500 uppercase text-[10px]">Win Probability</div>
                 <div className="text-2xl font-black text-amber-400">{winner.analysis?.winProbability ?? 0}%</div>
               </div>
               <div>
-                <div className="text-zinc-500 uppercase text-[10px]">Power Index</div>
+                <div className="text-zinc-500 uppercase text-[10px]">Overall Score</div>
                 <div className="text-2xl font-black text-white">{winner.analysis?.overallPower ?? winner.squadStrength}</div>
               </div>
             </div>
@@ -109,19 +186,19 @@ export function ResultsPage({ state, clientId, onPlayTournament, onBackHome }) {
             <div className="glass-card rounded-3xl p-6 border-red-500/30 relative overflow-hidden">
               <div className="absolute -top-12 -right-12 w-36 h-36 bg-red-600/15 rounded-full blur-3xl" />
               <div className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest text-red-400 mb-2">
-                <TrendingUp className="w-4 h-4" /> Predicted Runner-Up
+                <TrendingUp className="w-4 h-4" /> #2 Runner-Up
               </div>
               <div className="text-2xl sm:text-3xl font-black text-white">{runnerUp.name}</div>
               <div className="text-xs text-zinc-400 mt-1">
                 Owned by <strong className="text-white">{runnerUp.ownerName}</strong> • {runnerUp.code}
               </div>
-              <div className="flex items-center gap-4 mt-4 pt-4 border-t border-white/10 text-xs">
+              <div className="flex items-center gap-6 mt-4 pt-4 border-t border-white/10 text-xs">
                 <div>
                   <div className="text-zinc-500 uppercase text-[10px]">Win Probability</div>
                   <div className="text-2xl font-black text-red-400">{runnerUp.analysis?.winProbability ?? 0}%</div>
                 </div>
                 <div>
-                  <div className="text-zinc-500 uppercase text-[10px]">Power Index</div>
+                  <div className="text-zinc-500 uppercase text-[10px]">Overall Score</div>
                   <div className="text-2xl font-black text-white">{runnerUp.analysis?.overallPower ?? runnerUp.squadStrength}</div>
                 </div>
               </div>
@@ -134,12 +211,22 @@ export function ResultsPage({ state, clientId, onPlayTournament, onBackHome }) {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-10">
           {qualified.map((team, idx) => {
             const a = team.analysis || {};
+            const squad = team.squad || [];
+            const benchSet = new Set(a.benchIds || []);
+            const xiSquad = squad.filter((p) => !benchSet.has(p.id || p.name));
+            const benchSquad = squad.filter((p) => benchSet.has(p.id || p.name));
+
+            const bats = xiSquad.filter((p) => p.role === 'BAT');
+            const wks = xiSquad.filter((p) => p.role === 'WK');
+            const alls = xiSquad.filter((p) => p.role === 'ALL');
+            const bowls = xiSquad.filter((p) => p.role === 'BOWL');
+
             const stats = team.stats || {
-              batCount: (team.squad || []).filter((p) => p.role === 'BAT').length,
-              bowlCount: (team.squad || []).filter((p) => p.role === 'BOWL').length,
-              allCount: (team.squad || []).filter((p) => p.role === 'ALL').length,
-              wkCount: (team.squad || []).filter((p) => p.role === 'WK').length,
-              overseasCount: (team.squad || []).filter((p) => p.isOverseas).length
+              batCount: squad.filter((p) => p.role === 'BAT').length,
+              bowlCount: squad.filter((p) => p.role === 'BOWL').length,
+              allCount: squad.filter((p) => p.role === 'ALL').length,
+              wkCount: squad.filter((p) => p.role === 'WK').length,
+              overseasCount: squad.filter((p) => p.isOverseas).length
             };
 
             return (
@@ -160,14 +247,17 @@ export function ResultsPage({ state, clientId, onPlayTournament, onBackHome }) {
                   <div className="text-right shrink-0">
                     <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Win Chance</div>
                     <div className="text-2xl font-black text-amber-400">{a.winProbability ?? 0}%</div>
+                    <div className="text-[10px] text-zinc-400 font-semibold">
+                      Score: <span className="text-white">{a.overallPower ?? team.squadStrength}</span>
+                    </div>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-x-5 gap-y-2.5 mb-4 p-3.5 rounded-2xl bg-zinc-950/60 border border-white/5">
-                  <MetricBar label="Batting Power" value={a.battingPower ?? 0} color="bg-amber-400" />
-                  <MetricBar label="Bowling Attack" value={a.bowlingAttack ?? 0} color="bg-red-500" />
-                  <MetricBar label="All-Rounder Depth" value={a.allRounderDepth ?? 0} color="bg-red-400" />
-                  <MetricBar label="Squad Balance" value={a.squadBalance ?? 0} color="bg-white" />
+                  <MetricBar label="Batting Power" weightLabel="32%" value={a.battingPower ?? 0} color="bg-amber-400" />
+                  <MetricBar label="Bowling Attack" weightLabel="32%" value={a.bowlingAttack ?? 0} color="bg-red-500" />
+                  <MetricBar label="All-Rounder Depth" weightLabel="16%" value={a.allRounderDepth ?? 0} color="bg-red-400" />
+                  <MetricBar label="Squad Balance" weightLabel="20%" value={a.squadBalance ?? 0} color="bg-white" />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4 text-[11px]">
@@ -178,7 +268,7 @@ export function ResultsPage({ state, clientId, onPlayTournament, onBackHome }) {
                     ))}
                   </div>
                   <div className="p-2.5 rounded-xl bg-zinc-950/50 border border-white/5">
-                    <div className="text-[10px] uppercase tracking-wider text-red-400 font-bold mb-1">Watch-outs</div>
+                    <div className="text-[10px] uppercase tracking-wider text-red-400 font-bold mb-1">Weaknesses / Watch-outs</div>
                     {(a.weaknesses || []).map((w, i) => (
                       <div key={i} className="text-zinc-300 leading-snug">• {w}</div>
                     ))}
@@ -202,43 +292,29 @@ export function ResultsPage({ state, clientId, onPlayTournament, onBackHome }) {
 
                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-300 mb-3">
                   <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10">BAT {stats.batCount}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10">BOWL {stats.bowlCount}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10">ALL {stats.allCount}</span>
                   <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10">WK {stats.wkCount}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10">ALL {stats.allCount}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10">BOWL {stats.bowlCount}</span>
                   {a.benchDepthBonus > 0 && (
                     <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 font-bold">
                       Bench +{a.benchDepthBonus}
                     </span>
                   )}
                   <span className="ml-auto inline-flex items-center gap-1 text-zinc-400">
-                    <ShieldCheck className="w-3.5 h-3.5" /> {team.squad?.length || 0}/15
+                    <ShieldCheck className="w-3.5 h-3.5" /> {squad.length}/15
                   </span>
                 </div>
 
-                <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-                  {team.squad?.map((p, pIdx) => (
-                    <div
-                      key={`${p.name}-${pIdx}`}
-                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-950/55 border border-white/5 text-xs"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <PlayerAvatar name={p.name} imageUrl={p.imageUrl} role={p.role} size="xs" />
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/5 text-zinc-300 shrink-0">
-                          {p.role}
-                        </span>
-                        <span className="font-semibold text-white truncate">{p.name}</span>
-                        {p.isGoat && (
-                          <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 shrink-0">
-                            <Crown className="w-2.5 h-2.5" /> GOAT
-                          </span>
-                        )}
-                        {p.isOverseas && <span className="text-[10px] text-red-400 font-bold shrink-0">OS</span>}
-                      </div>
-                      <span className="font-bold text-amber-400 shrink-0 ml-2">
-                        {p.isGoat ? 'Retained' : formatCr(p.soldPrice)}
-                      </span>
+                <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                  <RoleGroup title="Batters" players={bats} badgeColor="text-red-400" />
+                  <RoleGroup title="Wicketkeepers" players={wks} badgeColor="text-amber-300" />
+                  <RoleGroup title="All-Rounders" players={alls} badgeColor="text-amber-400" />
+                  <RoleGroup title="Bowlers" players={bowls} badgeColor="text-zinc-300" />
+                  {benchSquad.length > 0 && (
+                    <div className="pt-2 border-t border-white/10">
+                      <RoleGroup title="Bench / Subs" players={benchSquad} badgeColor="text-zinc-500" />
                     </div>
-                  ))}
+                  )}
                 </div>
               </div>
             );
@@ -275,7 +351,7 @@ export function ResultsPage({ state, clientId, onPlayTournament, onBackHome }) {
                   <span>{team.disqualifiedReason || 'Incomplete squad (< 11 players)'}</span>
                 </div>
                 <div className="mt-3 text-xs text-zinc-400 flex items-center justify-between">
-                  <span>Squad: <strong className="text-white">{team.squad?.length || 0}/11</strong></span>
+                  <span>Squad: <strong className="text-white">{team.squad?.length || 0}/15</strong></span>
                   <span>Purse Left: <strong className="text-amber-400">{formatCr(team.purse)}</strong></span>
                 </div>
               </div>

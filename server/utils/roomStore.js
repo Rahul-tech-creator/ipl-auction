@@ -11,7 +11,6 @@ import {
   checkDisqualification,
   enrichTeamsWithPredictions
 } from './rules.js';
-import { serializeMatch } from '../matchEngine.js';
 
 const rooms = new Map();
 
@@ -51,9 +50,7 @@ export function createRoomObject({ roomCode, hostId, hostName }) {
     soldHistory: [],
     chatLog: [],
     voicePeers: new Map(),
-    tournament: null,
-    activeMatch: null,
-    matchTimerInterval: null,
+    seasonSimulation: null,
     completedAt: null,
     createdAt: Date.now()
   };
@@ -83,10 +80,6 @@ export function clearRoomTimers(room) {
   if (room.revealTimeout) {
     clearTimeout(room.revealTimeout);
     room.revealTimeout = null;
-  }
-  if (room.matchTimerInterval) {
-    clearInterval(room.matchTimerInterval);
-    room.matchTimerInterval = null;
   }
 }
 
@@ -249,8 +242,7 @@ export function serializeRoomState(room) {
     soldHistory: room.soldHistory,
     chatLog: room.chatLog,
     voicePeers: Array.from(room.voicePeers?.values() || []),
-    tournament: room.tournament || null,
-    activeMatch: room.activeMatch ? serializeMatch(room.activeMatch) : null,
+    seasonSimulation: room.seasonSimulation || null,
     completedAt: room.completedAt
   };
 }
