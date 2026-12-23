@@ -64,6 +64,13 @@ function mapClientToPitch(normX, normY) {
   return { line: bestLine.id, length: bestLen.id };
 }
 
+function getSixDistance(ball) {
+  if (!ball) return 92;
+  const seed = String(ball.id || 'x').split('').reduce((s, ch) => s + ch.charCodeAt(0), 0);
+  const bonus = ball.timing === 'PERFECT' ? 16 : ball.timing === 'GOOD' ? 6 : 0;
+  return 78 + (seed % 20) + bonus;
+}
+
 export function BroadcastStadiumCanvas({
   battingCode = 'RCB',
   bowlingCode = 'CSK',
@@ -84,7 +91,7 @@ export function BroadcastStadiumCanvas({
     ballActive: false,
     progress: 0,
     startedAt: 0,
-    duration: 1850,
+    duration: 1950,
     ball: null
   });
   const pitchGeomRef = useRef({
@@ -102,7 +109,7 @@ export function BroadcastStadiumCanvas({
       ballActive: true,
       progress: 0,
       startedAt: performance.now(),
-      duration: 1850,
+      duration: 1950,
       ball: lastBall
     };
   }, [lastBall?.id, replayKey]);
@@ -118,7 +125,7 @@ export function BroadcastStadiumCanvas({
       ctx.translate(x, y);
       ctx.scale(scale, scale);
 
-      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillStyle = 'rgba(0,0,0,0.36)';
       ctx.beginPath();
       ctx.ellipse(0, 2, 11, 4, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -158,7 +165,7 @@ export function BroadcastStadiumCanvas({
         ctx.save();
         ctx.translate(8, -24);
         const swing = pose.swing || 0;
-        ctx.rotate(-0.4 + swing * 2.1);
+        ctx.rotate(-0.4 + swing * 2.15);
         ctx.fillStyle = '#D6A46F';
         ctx.strokeStyle = '#6B4423';
         ctx.lineWidth = 1;
@@ -182,10 +189,11 @@ export function BroadcastStadiumCanvas({
         ctx.stroke();
         ctx.restore();
       } else if (role === 'WK') {
+        const dive = pose.dive || 0;
         ctx.fillStyle = '#F59E0B';
         ctx.beginPath();
-        ctx.arc(-9, -24, 3.2, 0, Math.PI * 2);
-        ctx.arc(9, -24, 3.2, 0, Math.PI * 2);
+        ctx.arc(-9 + dive * 6, -24 - Math.abs(dive) * 4, 3.2, 0, Math.PI * 2);
+        ctx.arc(9 + dive * 6, -24 - Math.abs(dive) * 4, 3.2, 0, Math.PI * 2);
         ctx.fill();
       } else if (role === 'UMPIRE') {
         ctx.fillStyle = '#F4F4F5';
@@ -200,19 +208,27 @@ export function BroadcastStadiumCanvas({
           ctx.lineWidth = 3;
           ctx.beginPath();
           ctx.moveTo(8, -28);
-          ctx.lineTo(10, -48);
+          ctx.lineTo(10, -49);
           ctx.stroke();
-        } else if (pose.signal === 'SIX' || pose.signal === 'FOUR' || pose.signal === 'WIDE') {
+        } else if (pose.signal === 'SIX') {
           ctx.strokeStyle = '#F5D0B5';
           ctx.lineWidth = 3;
           ctx.beginPath();
-          if (pose.signal === 'SIX') {
-            ctx.moveTo(-8, -28); ctx.lineTo(-10, -48);
-            ctx.moveTo(8, -28); ctx.lineTo(10, -48);
-          } else {
-            ctx.moveTo(-8, -26); ctx.lineTo(-22, -26);
-            ctx.moveTo(8, -26); ctx.lineTo(22, -26);
-          }
+          ctx.moveTo(-8, -28); ctx.lineTo(-10, -49);
+          ctx.moveTo(8, -28); ctx.lineTo(10, -49);
+          ctx.stroke();
+        } else if (pose.signal === 'FOUR' || pose.signal === 'WIDE') {
+          ctx.strokeStyle = '#F5D0B5';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(-8, -26); ctx.lineTo(-22, -26);
+          ctx.moveTo(8, -26); ctx.lineTo(22, -26);
+          ctx.stroke();
+        } else if (pose.signal === 'NO_BALL') {
+          ctx.strokeStyle = '#F5D0B5';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(8, -26); ctx.lineTo(24, -26);
           ctx.stroke();
         }
       }
@@ -228,8 +244,8 @@ export function BroadcastStadiumCanvas({
       [-7, 0, 7].forEach((sx, idx) => {
         ctx.save();
         if (shattered) {
-          ctx.translate(sx + (idx - 1) * t * 14, -t * (10 + idx * 4));
-          ctx.rotate((idx - 1) * t * 1.6);
+          ctx.translate(sx + (idx - 1) * t * 18, -t * (12 + idx * 5));
+          ctx.rotate((idx - 1) * t * 2.1);
         } else {
           ctx.translate(sx, 0);
         }
@@ -242,14 +258,14 @@ export function BroadcastStadiumCanvas({
         ctx.fillRect(-8, -30, 16, 2.5);
       } else {
         ctx.save();
-        ctx.translate(-8 - t * 22, -32 - t * 24);
-        ctx.rotate(-t * 4);
+        ctx.translate(-8 - t * 26, -32 - t * 28);
+        ctx.rotate(-t * 4.5);
         ctx.fillStyle = '#EF4444';
         ctx.fillRect(0, 0, 8, 2.5);
         ctx.restore();
         ctx.save();
-        ctx.translate(4 + t * 20, -32 - t * 18);
-        ctx.rotate(t * 3.5);
+        ctx.translate(4 + t * 24, -32 - t * 22);
+        ctx.rotate(t * 4.0);
         ctx.fillStyle = '#EF4444';
         ctx.fillRect(0, 0, 8, 2.5);
         ctx.restore();
@@ -276,62 +292,108 @@ export function BroadcastStadiumCanvas({
         if (p >= 1) anim.ballActive = false;
       }
 
+      const b = anim.ball;
       const horizonY = h * 0.25;
       const cx = w * 0.5;
+      const topY = horizonY + (h - horizonY) * 0.08;
+      const bottomY = h * 0.89;
+      const topHalfW = Math.max(26, w * 0.048);
+      const bottomHalfW = Math.max(76, w * 0.145);
+      const creaseTopY = topY + (bottomY - topY) * 0.11;
+      const creaseBotY = topY + (bottomY - topY) * 0.88;
+
+      pitchGeomRef.current = { topY, bottomY, topHalfW, bottomHalfW, cx };
+
+      let camShakeX = 0;
+      let camShakeY = 0;
+      let camPanX = 0;
+      let camPanY = 0;
+      let camZoom = 1;
+
+      if (anim.ballActive && b) {
+        if (b.isWicket && p > 0.48 && p < 0.72) {
+          const intensity = (1 - (p - 0.48) / 0.24) * 5;
+          camShakeX = Math.sin(now * 0.08) * intensity;
+          camShakeY = Math.cos(now * 0.09) * intensity;
+        }
+        if (p > 0.54 && (b.outcome === 6 || b.outcome === 4 || (b.isWicket && b.dismissalType === 'CAUGHT'))) {
+          const t = Math.sin(((p - 0.54) / 0.46) * Math.PI);
+          const outAngle = ((b.angle ?? 90) * Math.PI) / 180;
+          camPanX = -Math.cos(outAngle) * t * 24;
+          camPanY = -Math.sin(outAngle) * t * 14;
+          camZoom = 1 + t * (b.outcome === 6 ? 0.055 : 0.035);
+        }
+      }
+
+      ctx.save();
+      ctx.translate(cx + camPanX + camShakeX, h * 0.5 + camPanY + camShakeY);
+      ctx.scale(camZoom, camZoom);
+      ctx.translate(-cx, -h * 0.5);
 
       const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
       skyGrad.addColorStop(0, '#09090B');
       skyGrad.addColorStop(0.65, '#18181B');
       skyGrad.addColorStop(1, '#2b1214');
       ctx.fillStyle = skyGrad;
-      ctx.fillRect(0, 0, w, horizonY + 12);
+      ctx.fillRect(-40, -40, w + 80, horizonY + 52);
 
-      const lightPositions = [w * 0.14, w * 0.86];
-      lightPositions.forEach((lx) => {
+      [w * 0.14, w * 0.86].forEach((lx) => {
         ctx.fillStyle = '#27272A';
         ctx.fillRect(lx - 3, horizonY - h * 0.19, 6, h * 0.19);
-        const beam = ctx.createRadialGradient(lx, horizonY - h * 0.19, 4, lx, horizonY - h * 0.1, h * 0.28);
-        beam.addColorStop(0, 'rgba(255,250,235,0.65)');
-        beam.addColorStop(0.35, 'rgba(245,158,11,0.12)');
+        const beam = ctx.createRadialGradient(lx, horizonY - h * 0.19, 4, lx, horizonY - h * 0.1, h * 0.3);
+        beam.addColorStop(0, 'rgba(255,250,235,0.7)');
+        beam.addColorStop(0.35, 'rgba(245,158,11,0.14)');
         beam.addColorStop(1, 'rgba(9,9,11,0)');
         ctx.fillStyle = beam;
         ctx.beginPath();
-        ctx.arc(lx, horizonY - h * 0.16, h * 0.28, 0, Math.PI * 2);
+        ctx.arc(lx, horizonY - h * 0.16, h * 0.3, 0, Math.PI * 2);
         ctx.fill();
       });
 
       ctx.fillStyle = '#141417';
       ctx.beginPath();
-      ctx.moveTo(0, horizonY);
-      ctx.quadraticCurveTo(cx, horizonY - h * 0.08, w, horizonY);
-      ctx.lineTo(w, horizonY + 26);
-      ctx.lineTo(0, horizonY + 26);
+      ctx.moveTo(-40, horizonY);
+      ctx.quadraticCurveTo(cx, horizonY - h * 0.08, w + 40, horizonY);
+      ctx.lineTo(w + 40, horizonY + 26);
+      ctx.lineTo(-40, horizonY + 26);
       ctx.fill();
 
-      for (let i = 0; i < 65; i += 1) {
-        const dotX = (i / 64) * w;
-        const curve = Math.sin((i / 64) * Math.PI) * h * 0.04;
-        ctx.fillStyle = i % 5 === 0 ? 'rgba(239,68,68,0.45)' : i % 7 === 0 ? 'rgba(245,158,11,0.45)' : 'rgba(255,255,255,0.18)';
+      for (let i = 0; i < 72; i += 1) {
+        const dotX = (i / 71) * w;
+        const curve = Math.sin((i / 71) * Math.PI) * h * 0.04;
+        ctx.fillStyle = i % 5 === 0 ? 'rgba(239,68,68,0.5)' : i % 7 === 0 ? 'rgba(245,158,11,0.5)' : 'rgba(255,255,255,0.2)';
         ctx.fillRect(dotX, horizonY - curve + (i % 3) * 4, 3, 2);
       }
+
+      ctx.strokeStyle = 'rgba(220,38,38,0.75)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(0, horizonY + 2);
+      ctx.quadraticCurveTo(cx, horizonY - h * 0.02, w, horizonY + 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(245,158,11,0.6)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([18, 12]);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
       const grassGrad = ctx.createLinearGradient(0, horizonY, 0, h);
       grassGrad.addColorStop(0, '#0f2b1b');
       grassGrad.addColorStop(0.45, '#133a24');
       grassGrad.addColorStop(1, '#0b2216');
       ctx.fillStyle = grassGrad;
-      ctx.fillRect(0, horizonY, w, h - horizonY);
+      ctx.fillRect(-40, horizonY, w + 80, h - horizonY + 40);
 
       for (let s = 0; s < 10; s += 1) {
         const y0 = horizonY + ((h - horizonY) * s) / 10;
         const sh = (h - horizonY) / 10;
         if (s % 2 === 0) {
-          ctx.fillStyle = 'rgba(255,255,255,0.03)';
-          ctx.fillRect(0, y0, w, sh);
+          ctx.fillStyle = 'rgba(255,255,255,0.032)';
+          ctx.fillRect(-40, y0, w + 80, sh);
         }
       }
 
-      ctx.strokeStyle = 'rgba(245,158,11,0.45)';
+      ctx.strokeStyle = 'rgba(245,158,11,0.48)';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.ellipse(cx, horizonY + (h - horizonY) * 0.42, w * 0.56, (h - horizonY) * 0.42, 0, 0, Math.PI * 2);
@@ -344,13 +406,6 @@ export function BroadcastStadiumCanvas({
       ctx.ellipse(cx, horizonY + (h - horizonY) * 0.36, w * 0.33, (h - horizonY) * 0.25, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
-
-      const topY = horizonY + (h - horizonY) * 0.08;
-      const bottomY = h * 0.89;
-      const topHalfW = Math.max(26, w * 0.048);
-      const bottomHalfW = Math.max(76, w * 0.145);
-
-      pitchGeomRef.current = { topY, bottomY, topHalfW, bottomHalfW, cx };
 
       const pitchGrad = ctx.createLinearGradient(0, topY, 0, bottomY);
       pitchGrad.addColorStop(0, '#9e7a52');
@@ -368,8 +423,6 @@ export function BroadcastStadiumCanvas({
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      const creaseTopY = topY + (bottomY - topY) * 0.11;
-      const creaseBotY = topY + (bottomY - topY) * 0.88;
       ctx.strokeStyle = 'rgba(255,255,255,0.75)';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
@@ -381,11 +434,40 @@ export function BroadcastStadiumCanvas({
 
       const batJersey = TEAM_COLORS[battingCode] || '#DC2626';
       const bowlJersey = TEAM_COLORS[bowlingCode] || '#F59E0B';
+      const batterX = cx + batterShift * (topHalfW * 0.72);
 
-      const fielders = FIELDER_COORDS[fieldPreset] || FIELDER_COORDS.BALANCED;
-      fielders.forEach(([fx, fy]) => {
-        const px = cx + fx * w * 0.44;
-        const py = horizonY + fy * (h - horizonY) * 0.85;
+      let targetX = null;
+      let targetY = null;
+      if (anim.ballActive && b && p > 0.52) {
+        const outAngle = ((b.angle ?? 90) * Math.PI) / 180;
+        const dist = (b.distance || 0.4) * Math.min(w, h) * 0.65;
+        targetX = batterX + Math.cos(outAngle) * dist;
+        targetY = Math.max(horizonY + 8, creaseTopY + Math.sin(outAngle) * dist * 0.48);
+      }
+
+      const rawFielders = FIELDER_COORDS[fieldPreset] || FIELDER_COORDS.BALANCED;
+      let nearestIdx = -1;
+      let nearestDist = Infinity;
+      if (targetX !== null) {
+        rawFielders.forEach(([fx, fy], i) => {
+          const px = cx + fx * w * 0.44;
+          const py = horizonY + fy * (h - horizonY) * 0.85;
+          const d = Math.hypot(px - targetX, py - targetY);
+          if (d < nearestDist) {
+            nearestDist = d;
+            nearestIdx = i;
+          }
+        });
+      }
+
+      rawFielders.forEach(([fx, fy], idx) => {
+        let px = cx + fx * w * 0.44;
+        let py = horizonY + fy * (h - horizonY) * 0.85;
+        if (idx === nearestIdx && anim.ballActive && p > 0.56 && targetX !== null) {
+          const chaseT = Math.min(1, (p - 0.56) / 0.42);
+          px += (targetX - px) * chaseT * 0.45;
+          py += (targetY - py) * chaseT * 0.45;
+        }
         const fScale = 0.48 + fy * 0.42;
         drawCharacter(px, py, fScale, bowlJersey, 'FIELDER');
       });
@@ -412,14 +494,13 @@ export function BroadcastStadiumCanvas({
         ctx.restore();
       }
 
-      const b = anim.ball;
       const isBowled = Boolean(b?.isWicket && b?.dismissalType === 'BOWLED' && p > 0.48);
       const shatterT = isBowled ? Math.min(1, (p - 0.48) * 3) : 0;
+      const wkDive = anim.ballActive && b?.dismissalType === 'CAUGHT BEHIND' && p > 0.48 ? Math.sin(((p - 0.48) / 0.52) * Math.PI) : 0;
 
-      drawCharacter(cx + 2, topY - 8, 0.72, bowlJersey, 'WK');
+      drawCharacter(cx + 2, topY - 8, 0.72, bowlJersey, 'WK', { dive: wkDive });
       drawStumps(cx, topY + 6, 0.82, isBowled, shatterT);
 
-      const batterX = cx + batterShift * (topHalfW * 0.72);
       const batSwing = anim.ballActive && p > 0.38 && p < 0.68 ? Math.sin(((p - 0.38) / 0.3) * Math.PI) : 0;
       const stride = footwork === 'FRONT' ? 0.9 : footwork === 'BACK' ? -0.7 : 0.2;
       drawCharacter(batterX - 10, creaseTopY + 12, 0.95, batJersey, 'BAT', { swing: batSwing, stride });
@@ -427,7 +508,7 @@ export function BroadcastStadiumCanvas({
       const rad = (shotAngle * Math.PI) / 180;
       if (!anim.ballActive) {
         const aimLen = Math.min(w, h) * 0.14;
-        ctx.strokeStyle = 'rgba(245,158,11,0.45)';
+        ctx.strokeStyle = 'rgba(245,158,11,0.48)';
         ctx.lineWidth = 2;
         ctx.setLineDash([5, 4]);
         ctx.beginPath();
@@ -449,6 +530,7 @@ export function BroadcastStadiumCanvas({
         if (b.isWicket) umpireSignal = 'OUT';
         else if (b.outcome === 6) umpireSignal = 'SIX';
         else if (b.outcome === 4) umpireSignal = 'FOUR';
+        else if (b.extraType === 'NO_BALL') umpireSignal = 'NO_BALL';
         else if (b.isExtra) umpireSignal = 'WIDE';
       }
       drawCharacter(cx - 26, bottomY - 4, 1.15, '#FFFFFF', 'UMPIRE', { signal: umpireSignal });
@@ -481,18 +563,34 @@ export function BroadcastStadiumCanvas({
           ctx.ellipse(bx, by, 7, 3.5, 0, 0, Math.PI * 2);
           ctx.fill();
         } else {
+          if (p < 0.62 && !b.isExtra && !b.isWicket) {
+            const sparkT = (p - 0.52) / 0.1;
+            ctx.save();
+            for (let i = 0; i < 6; i += 1) {
+              const a = (i / 6) * Math.PI * 2;
+              const sr = 6 + sparkT * 18;
+              ctx.strokeStyle = `rgba(245,158,11,${1 - sparkT})`;
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(batterX + Math.cos(a) * 3, creaseTopY - 6 + Math.sin(a) * 3);
+              ctx.lineTo(batterX + Math.cos(a) * sr, creaseTopY - 6 + Math.sin(a) * sr);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
           const t = (p - 0.52) / 0.48;
           const outAngle = ((b.angle ?? 90) * Math.PI) / 180;
           const dist = (b.distance || 0.4) * Math.min(w, h) * 0.65;
           const tx = batterX + Math.cos(outAngle) * dist;
           const ty = Math.max(horizonY - 12, creaseTopY + Math.sin(outAngle) * dist * 0.48);
-          const arcLift = b.outcome === 6 ? 120 : b.outcome === 4 ? 32 : b.isWicket ? 55 : 22;
+          const arcLift = b.outcome === 6 ? 125 : b.outcome === 4 ? 32 : b.isWicket ? 55 : 22;
           ballX = batterX + (tx - batterX) * t;
           ballY = (creaseTopY - 6) + (ty - (creaseTopY - 6)) * t - Math.sin(t * Math.PI) * arcLift;
           shadowY = (creaseTopY + 6) + (ty - (creaseTopY + 6)) * t;
           ballR = 3.6 + (b.outcome === 6 ? Math.sin(t * Math.PI) * 3 : 0);
 
-          ctx.strokeStyle = b.outcome === 6 ? 'rgba(245,158,11,0.75)' : b.outcome === 4 ? 'rgba(239,68,68,0.75)' : 'rgba(255,255,255,0.45)';
+          ctx.strokeStyle = b.outcome === 6 ? 'rgba(245,158,11,0.8)' : b.outcome === 4 ? 'rgba(239,68,68,0.8)' : 'rgba(255,255,255,0.45)';
           ctx.lineWidth = b.outcome === 6 ? 3.5 : 2;
           ctx.beginPath();
           ctx.moveTo(batterX, creaseTopY - 6);
@@ -504,20 +602,28 @@ export function BroadcastStadiumCanvas({
           );
           ctx.stroke();
 
-          if (t > 0.6 && (b.outcome === 6 || b.outcome === 4 || b.isWicket)) {
+          if (t > 0.55 && (b.outcome === 6 || b.outcome === 4 || b.isWicket || b.isExtra)) {
             ctx.save();
             ctx.font = '900 32px Inter, sans-serif';
             ctx.textAlign = 'center';
             ctx.fillStyle = b.isWicket ? '#EF4444' : '#F59E0B';
-            ctx.shadowColor = 'rgba(0,0,0,0.8)';
-            ctx.shadowBlur = 16;
-            const txt = b.isWicket ? `${b.dismissalType || 'OUT'}!` : b.outcome === 6 ? 'SIX!' : 'FOUR!';
-            ctx.fillText(txt, cx, horizonY + (h - horizonY) * 0.22);
+            ctx.shadowColor = 'rgba(0,0,0,0.85)';
+            ctx.shadowBlur = 18;
+            const txt = b.isWicket
+              ? `${b.dismissalType || 'OUT'}!`
+              : b.extraType === 'NO_BALL'
+                ? 'NO BALL! FREE HIT'
+                : b.isExtra
+                  ? 'WIDE!'
+                  : b.outcome === 6
+                    ? `${getSixDistance(b)}m SIX!`
+                    : 'FOUR!';
+            ctx.fillText(txt, cx, horizonY + (h - horizonY) * 0.2);
             ctx.restore();
           }
         }
 
-        ctx.fillStyle = 'rgba(0,0,0,0.38)';
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
         ctx.beginPath();
         ctx.ellipse(ballX, shadowY, ballR * 1.1, ballR * 0.45, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -533,13 +639,14 @@ export function BroadcastStadiumCanvas({
 
       if (isFreeHit) {
         ctx.save();
-        ctx.fillStyle = 'rgba(245,158,11,0.9)';
+        ctx.fillStyle = 'rgba(245,158,11,0.92)';
         ctx.font = '900 13px Inter, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('★ FREE HIT ACTIVE ★', cx, horizonY + 18);
         ctx.restore();
       }
 
+      ctx.restore();
       rafId = requestAnimationFrame(render);
     };
 

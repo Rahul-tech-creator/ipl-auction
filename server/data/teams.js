@@ -12,7 +12,7 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 96,
+      "rating": 94,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/2.png",
       "stats": {
@@ -64,7 +64,7 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 93,
+      "rating": 94,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/6.png",
       "stats": {
@@ -116,7 +116,7 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 92,
+      "rating": 94,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/33.png",
       "stats": {
@@ -142,7 +142,7 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 91,
+      "rating": 94,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/190.png",
       "stats": {
@@ -168,7 +168,7 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 91,
+      "rating": 94,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/12.png",
       "stats": {
@@ -194,7 +194,7 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 91,
+      "rating": 94,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/18.png",
       "stats": {
@@ -220,7 +220,7 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 93,
+      "rating": 94,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/62.png",
       "stats": {
@@ -246,7 +246,7 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 92,
+      "rating": 94,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/136.png",
       "stats": {

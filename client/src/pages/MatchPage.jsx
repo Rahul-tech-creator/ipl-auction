@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   Eye,
+  List,
   MessageSquare,
   RotateCcw,
   Trophy,
@@ -21,7 +22,7 @@ import { BroadcastStadiumCanvas } from '../components/BroadcastStadiumCanvas';
 import { AimWheel } from '../components/AimWheel';
 import { FieldMinimap } from '../components/FieldMinimap';
 import { TimingBar } from '../components/TimingBar';
-import { playBatHitSound, playCrowdCheerSound, playWicketSound } from '../lib/sounds';
+import { playBatHitSound, playCrowdCheerSound, playWicketSound, playExtraSound } from '../lib/sounds';
 
 const SHOT_STYLES = [
   { id: 'PUSH', label: 'PUSH' },
@@ -88,16 +89,18 @@ export function MatchPage({
   const [replayKey, setReplayKey] = useState(0);
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const [voiceDrawerOpen, setVoiceDrawerOpen] = useState(false);
+  const [scorecardOpen, setScorecardOpen] = useState(false);
 
   useEffect(() => {
     const b = match?.lastBall;
     if (!b) return;
     if (soundEnabled) {
       if (b.isWicket) playWicketSound(true);
+      else if (b.isExtra) playExtraSound(true);
       else if (b.outcome === 6 || b.outcome === 4) {
         playBatHitSound(true);
         playCrowdCheerSound(true);
-      } else if (!b.isExtra) {
+      } else {
         playBatHitSound(true);
       }
     }
@@ -271,6 +274,15 @@ export function MatchPage({
               <ArrowLeftRight className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Sub</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setScorecardOpen((v) => !v)}
+            className="p-2 rounded-xl bg-zinc-950/75 hover:bg-zinc-900 backdrop-blur-md border border-white/15 text-zinc-200"
+            title="Full Scorecard & Commentary"
+            style={{ touchAction: 'manipulation' }}
+          >
+            <List className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={() => setVoiceDrawerOpen((v) => !v)}
@@ -565,6 +577,39 @@ export function MatchPage({
               <X className="w-3.5 h-3.5" />
             </button>
             <VoiceChatBar voice={voice} />
+          </div>
+        </div>
+      )}
+
+      {scorecardOpen && (
+        <div className="fixed inset-y-0 left-0 z-40 w-full max-w-sm p-3 bg-black/55 backdrop-blur-sm">
+          <div className="glass-card rounded-2xl h-full flex flex-col overflow-hidden">
+            <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between">
+              <span className="text-xs font-black uppercase tracking-wider text-white">Scorecard & Commentary</span>
+              <button onClick={() => setScorecardOpen(false)} className="p-1 rounded-lg text-zinc-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 overflow-y-auto space-y-3 flex-1">
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-bold uppercase text-amber-400">{batTeam?.code} Batting</div>
+                {(batTeam?.squad || []).map((p) => (
+                  <div key={p.id} className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-zinc-950/60 border border-white/5">
+                    <span className={match.outBatterIds?.includes(p.id) ? 'text-zinc-500 line-through' : 'text-white font-semibold'}>{p.name}</span>
+                    <span className="font-mono text-amber-400">{p.matchRuns}({p.matchBalls})</span>
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-1.5 pt-2 border-t border-white/10">
+                <div className="text-[10px] font-bold uppercase text-red-400">Ball-by-Ball</div>
+                {(match.ballLog || []).slice(0, 12).map((b) => (
+                  <div key={b.id} className="flex items-start gap-2 text-[11px] px-2.5 py-1.5 rounded-lg bg-zinc-950/60 border border-white/5">
+                    <span className="font-mono text-zinc-500 shrink-0">{b.overLabel}</span>
+                    <span className="text-zinc-200">{b.commentary}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}

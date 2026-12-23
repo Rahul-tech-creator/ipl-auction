@@ -133,3 +133,22 @@ export function playWicketSound(enabled = true) {
   osc.start(now);
   osc.stop(now + 0.36);
 }
+
+export function playExtraSound(enabled = true) {
+  if (!enabled) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  [0, 0.12].forEach((offset) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(780, now + offset);
+    gain.gain.setValueAtTime(0.08, now + offset);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.09);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + offset);
+    osc.stop(now + offset + 0.1);
+  });
+}

@@ -158,6 +158,7 @@ function testRuleEngineAndPool() {
   assert.strictEqual(predMI.analysis.winProbability, 0, 'Disqualified team gets 0% win chance');
 
   const goats = new Set(IPL_TEAMS.map((t) => t.goat.name));
+  assert.ok(IPL_TEAMS.every((t) => t.goat.rating === 94), 'All 10 pre-assigned GOATs must be equalized at rating 94');
   assert.strictEqual(SEED_PLAYERS.filter((p) => goats.has(p.name)).length, 0, 'Zero overlap with 10 GOATs');
   assert.strictEqual(IPL_TEAMS.find((t) => t.code === 'LSG').goat.name, 'Nicholas Pooran');
   const vs = SEED_PLAYERS.find((p) => p.name === 'Vaibhav Sooryavanshi');
