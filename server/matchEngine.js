@@ -2,127 +2,305 @@ import crypto from 'crypto';
 
 export const PITCHES = ['Batting Paradise', 'Pace Bounce', 'Spin Track'];
 export const BAT_INTENTS = ['DEFEND', 'ROTATE', 'ATTACK', 'POWER_HIT'];
-export const BOWL_DELIVERIES = ['YORKER', 'BOUNCER', 'GOOD_LENGTH', 'SLOWER', 'SPIN'];
-
-const MATCHUP_MATRIX = {
-  DEFEND: {
-    YORKER: [50, 35, 10, 0, 0, 5],
-    BOUNCER: [55, 30, 8, 2, 0, 5],
-    GOOD_LENGTH: [58, 32, 6, 0, 0, 4],
-    SLOWER: [46, 38, 12, 2, 0, 2],
-    SPIN: [52, 34, 10, 1, 0, 3]
+export const SHOT_DIRECTIONS = [
+  'STRAIGHT',
+  'LONG_OFF',
+  'COVER',
+  'POINT',
+  'BEHIND',
+  'FINE_LEG',
+  'SQUARE_LEG',
+  'MID_WICKET'
+];
+export const TIMING_GRADES = ['EARLY', 'GOOD', 'PERFECT', 'LATE'];
+export const PITCH_LINES = ['WIDE_OFF', 'OFF', 'MIDDLE', 'LEG', 'WIDE_LEG'];
+export const PITCH_LENGTHS = ['YORKER', 'FULL', 'GOOD_LENGTH', 'SHORT'];
+export const BOWL_DELIVERIES = ['FAST_SEAM', 'OUTSWINGER', 'INSWINGER', 'SLOWER', 'SPIN'];
+export const FIELD_PRESETS = {
+  ATTACKING: {
+    label: 'Attacking',
+    guarded: ['BEHIND', 'POINT', 'COVER'],
+    deepCount: 0,
+    wicketBonus: 7,
+    boundaryPenalty: 6
   },
-  ROTATE: {
-    YORKER: [24, 48, 18, 2, 0, 8],
-    BOUNCER: [20, 44, 24, 6, 0, 6],
-    GOOD_LENGTH: [22, 50, 20, 4, 0, 4],
-    SLOWER: [18, 46, 24, 6, 0, 6],
-    SPIN: [20, 44, 24, 5, 0, 7]
+  BALANCED: {
+    label: 'Balanced',
+    guarded: ['COVER', 'SQUARE_LEG', 'MID_WICKET'],
+    deepCount: 2,
+    wicketBonus: 1,
+    boundaryPenalty: 0
   },
-  ATTACK: {
-    YORKER: [18, 18, 14, 18, 10, 22],
-    BOUNCER: [10, 12, 14, 30, 20, 14],
-    GOOD_LENGTH: [14, 18, 16, 26, 14, 12],
-    SLOWER: [12, 16, 14, 24, 14, 20],
-    SPIN: [12, 14, 16, 24, 18, 16]
+  DEATH_GUARD: {
+    label: 'Death Guard',
+    guarded: ['STRAIGHT', 'LONG_OFF', 'MID_WICKET', 'SQUARE_LEG'],
+    deepCount: 5,
+    wicketBonus: -2,
+    boundaryPenalty: -10
   },
-  POWER_HIT: {
-    YORKER: [14, 8, 6, 18, 22, 32],
-    BOUNCER: [8, 8, 8, 22, 32, 22],
-    GOOD_LENGTH: [10, 10, 10, 22, 28, 20],
-    SLOWER: [12, 8, 8, 18, 24, 30],
-    SPIN: [10, 10, 8, 20, 28, 24]
+  OFF_TRAP: {
+    label: 'Off-Side Trap',
+    guarded: ['LONG_OFF', 'COVER', 'POINT', 'BEHIND'],
+    deepCount: 3,
+    wicketBonus: 3,
+    boundaryPenalty: -4
+  },
+  LEG_TRAP: {
+    label: 'Leg-Side Trap',
+    guarded: ['MID_WICKET', 'SQUARE_LEG', 'FINE_LEG'],
+    deepCount: 3,
+    wicketBonus: 3,
+    boundaryPenalty: -4
   }
 };
 
-const COMMENTARY = {
-  0: [
-    'Crisp dot ball! Tight line and zero room to work with.',
-    'Straight to the fielder at cover — no run.',
-    'Beaten on the outside edge! Superb delivery.'
-  ],
-  1: [
-    'Nudged into the gap for a quick single.',
-    'Rotated cleanly down to long-on for 1.',
-    'Smart cricket, keeps the scoreboard ticking.'
-  ],
-  2: [
-    'Drilled wide of deep mid-wicket — easy two!',
-    'Great running between the wickets, picks up a couple.'
-  ],
-  4: [
-    'FOUR! Pierces the gap like a bullet to the boundary!',
-    'CRUNCHED through extra cover for FOUR!',
-    'Picked up effortlessly — one bounce and FOUR!'
-  ],
-  6: [
-    'SIX!! Launched deep into the stands!',
-    'MASSIVE HIT!! That ball is heading into the second tier!',
-    'BOOM! Dispatched straight down the ground for SIX!'
-  ],
-  W: [
-    'WICKET!! Timber! The stumps are shattered!',
-    'OUT!! Caught in the deep going for the big one!',
-    'GONE!! Trapped right in front — huge breakthrough!'
-  ]
+export const DIRECTION_ANGLES = {
+  STRAIGHT: 90,
+  LONG_OFF: 48,
+  COVER: 12,
+  POINT: -28,
+  BEHIND: -90,
+  FINE_LEG: -142,
+  SQUARE_LEG: 175,
+  MID_WICKET: 132
 };
 
-function pickComment(outcome, batterName, bowlerName) {
-  const list = COMMENTARY[outcome] || COMMENTARY[0];
-  const line = list[crypto.randomInt(0, list.length)];
-  return `${bowlerName} to ${batterName}: ${line}`;
-}
+export const DIRECTION_LABELS = {
+  STRAIGHT: 'straight down the ground',
+  LONG_OFF: 'long-off',
+  COVER: 'extra cover',
+  POINT: 'backward point',
+  BEHIND: 'third man / scoop',
+  FINE_LEG: 'fine leg',
+  SQUARE_LEG: 'deep square leg',
+  MID_WICKET: 'cow corner / mid-wicket'
+};
 
-export function resolveBallOutcome({ batter, bowler, intent, delivery, pitch, randomRoll = null }) {
+const MATCHUP_BASE = {
+  DEFEND: [50, 32, 10, 2, 0, 6],
+  ROTATE: [20, 46, 20, 6, 1, 7],
+  ATTACK: [12, 16, 14, 28, 16, 14],
+  POWER_HIT: [10, 8, 6, 20, 30, 26]
+};
+
+export function resolveBallOutcome({
+  batter,
+  bowler,
+  intent = 'ROTATE',
+  direction = 'STRAIGHT',
+  timing = 'GOOD',
+  line = 'OFF',
+  length = 'GOOD_LENGTH',
+  delivery = 'FAST_SEAM',
+  fieldPreset = 'BALANCED',
+  pitch = 'Batting Paradise',
+  isFreeHit = false,
+  batterBallsFaced = 0,
+  isDeathOvers = false,
+  randomRoll = null,
+  extrasRoll = null
+}) {
   const safeIntent = BAT_INTENTS.includes(intent) ? intent : 'ROTATE';
-  const safeDelivery = BOWL_DELIVERIES.includes(delivery) ? delivery : 'GOOD_LENGTH';
-  const baseWeights = [...MATCHUP_MATRIX[safeIntent][safeDelivery]];
+  const safeDir = SHOT_DIRECTIONS.includes(direction) ? direction : 'STRAIGHT';
+  const safeTiming = TIMING_GRADES.includes(timing) ? timing : 'GOOD';
+  const safeLine = PITCH_LINES.includes(line) ? line : 'OFF';
+  const safeLength = PITCH_LENGTHS.includes(length) ? length : 'GOOD_LENGTH';
+  const safeDelivery = BOWL_DELIVERIES.includes(delivery) ? delivery : 'FAST_SEAM';
+  const presetKey = FIELD_PRESETS[fieldPreset] ? fieldPreset : 'BALANCED';
+  const preset = FIELD_PRESETS[presetKey];
 
-  const batRating = batter?.rating || 80;
-  const bowlRating = bowler?.rating || 78;
-  const skillEdge = (batRating - bowlRating) / 2;
+  const batterName = batter?.name || 'Batter';
+  const bowlerName = bowler?.name || 'Bowler';
+  const eRoll = extrasRoll !== null ? extrasRoll : Math.random();
 
-  baseWeights[3] = Math.max(1, baseWeights[3] + skillEdge * 0.4);
-  baseWeights[4] = Math.max(0, baseWeights[4] + skillEdge * 0.35);
-  baseWeights[5] = Math.max(2, baseWeights[5] - skillEdge * 0.45);
+  if (!isFreeHit && (safeLine === 'WIDE_OFF' || safeLine === 'WIDE_LEG')) {
+    const wideChance = safeIntent === 'DEFEND' || safeIntent === 'ROTATE' ? 0.55 : 0.3;
+    if (eRoll < wideChance) {
+      return {
+        outcome: 'WD',
+        runs: 1,
+        isExtra: true,
+        extraType: 'WIDE',
+        isWicket: false,
+        dismissalType: null,
+        countsAsBall: false,
+        direction: safeDir,
+        angle: DIRECTION_ANGLES[safeDir],
+        distance: 0.45,
+        intent: safeIntent,
+        timing: safeTiming,
+        line: safeLine,
+        length: safeLength,
+        delivery: safeDelivery,
+        fieldPreset: presetKey,
+        commentary: `${bowlerName} sprays it ${safeLine === 'WIDE_OFF' ? 'wide outside off' : 'down leg'} — WIDE (+1 run)!`
+      };
+    }
+  }
+
+  if (!isFreeHit && safeLength === 'YORKER' && eRoll > 0.945) {
+    return {
+      outcome: 'NB',
+      runs: 1,
+      isExtra: true,
+      extraType: 'NO_BALL',
+      isWicket: false,
+      dismissalType: null,
+      countsAsBall: false,
+      triggersFreeHit: true,
+      direction: safeDir,
+      angle: DIRECTION_ANGLES[safeDir],
+      distance: 0.3,
+      intent: safeIntent,
+      timing: safeTiming,
+      line: safeLine,
+      length: safeLength,
+      delivery: safeDelivery,
+      fieldPreset: presetKey,
+      commentary: `NO BALL! ${bowlerName} oversteps the crease! +1 run & FREE HIT next ball!`
+    };
+  }
+
+  const w = [...MATCHUP_BASE[safeIntent]];
+
+  const batSkill = ((batter?.rating || 82) - 80) * 0.5;
+  const bowlSkill = ((bowler?.rating || 80) - 80) * 0.5;
+  const netSkill = batSkill - bowlSkill;
+  w[3] = Math.max(1, w[3] + netSkill * 1.1);
+  w[4] = Math.max(0, w[4] + netSkill * 0.9);
+  w[5] = Math.max(1, w[5] - netSkill * 0.9);
+
+  if (batterBallsFaced >= 6) {
+    w[3] += 4;
+    w[4] += 3;
+    w[5] = Math.max(1, w[5] - 3);
+  }
+
+  if (safeTiming === 'PERFECT') {
+    w[0] = Math.max(2, w[0] - 8);
+    w[3] += 14;
+    w[4] += 14;
+    w[5] = Math.max(1, w[5] - 10);
+  } else if (safeTiming === 'GOOD') {
+    w[3] += 3;
+    w[4] += 2;
+  } else if (safeTiming === 'EARLY' || safeTiming === 'LATE') {
+    w[3] = Math.max(1, w[3] - 8);
+    w[4] = Math.max(0, w[4] - 9);
+    w[5] += 12;
+  }
+
+  const isGuarded = preset.guarded.includes(safeDir);
+  if (isGuarded) {
+    w[3] = Math.max(1, w[3] - 11 + preset.boundaryPenalty * 0.4);
+    w[4] = Math.max(0, w[4] - 8);
+    w[5] += 9 + Math.max(0, preset.wicketBonus * 0.5);
+    w[1] += 4;
+  } else {
+    w[3] += 10;
+    w[4] += 7;
+    w[5] = Math.max(1, w[5] - 5);
+  }
 
   if (pitch === 'Batting Paradise') {
-    baseWeights[3] += 8;
-    baseWeights[4] += 6;
-    baseWeights[5] = Math.max(2, baseWeights[5] - 5);
-  } else if (pitch === 'Pace Bounce') {
-    if (safeDelivery === 'BOUNCER' || safeDelivery === 'YORKER') {
-      baseWeights[5] += 6;
-      baseWeights[0] += 4;
-    }
-  } else if (pitch === 'Spin Track') {
-    if (safeDelivery === 'SPIN' || safeDelivery === 'SLOWER') {
-      baseWeights[5] += 7;
-      baseWeights[0] += 4;
-    }
+    w[3] += 8;
+    w[4] += 6;
+    w[5] = Math.max(1, w[5] - 4);
+  } else if (pitch === 'Pace Bounce' && (safeLength === 'SHORT' || safeDelivery === 'FAST_SEAM' || safeDelivery === 'OUTSWINGER')) {
+    w[5] += 6;
+    w[0] += 4;
+  } else if (pitch === 'Spin Track' && (safeDelivery === 'SPIN' || safeDelivery === 'SLOWER')) {
+    w[5] += 7;
+    w[0] += 4;
+  }
+
+  if (safeLength === 'YORKER' && safeIntent === 'POWER_HIT') w[5] += 8;
+  if (safeLength === 'SHORT' && safeDir === 'BEHIND') w[4] += 5;
+  if (isDeathOvers) {
+    w[4] += 4;
+    w[5] += 3;
+  }
+
+  if (isFreeHit) {
+    w[5] = 0;
   }
 
   const outcomes = [0, 1, 2, 4, 6, 'W'];
-  const total = baseWeights.reduce((s, w) => s + w, 0);
+  const total = w.reduce((s, val) => s + Math.max(0, val), 0);
   const roll = randomRoll !== null ? randomRoll * total : Math.random() * total;
 
   let acc = 0;
   let result = 0;
   for (let i = 0; i < outcomes.length; i += 1) {
-    acc += baseWeights[i];
+    acc += Math.max(0, w[i]);
     if (roll <= acc) {
       result = outcomes[i];
       break;
     }
   }
 
+  let dismissalType = null;
+  if (result === 'W') {
+    if (safeLength === 'YORKER' && safeLine === 'MIDDLE') dismissalType = 'BOWLED';
+    else if (safeLength === 'FULL' && safeLine === 'MIDDLE') dismissalType = 'LBW';
+    else if (safeDelivery === 'SPIN' && (safeIntent === 'ATTACK' || safeIntent === 'POWER_HIT')) dismissalType = 'STUMPED';
+    else if (safeDir === 'BEHIND' || safeDelivery === 'OUTSWINGER') dismissalType = 'CAUGHT BEHIND';
+    else dismissalType = 'CAUGHT';
+  }
+
+  const dirLabel = DIRECTION_LABELS[safeDir];
+  let commentary = '';
+  let distance = 0.2;
+  if (result === 'W') {
+    distance = dismissalType === 'BOWLED' || dismissalType === 'LBW' || dismissalType === 'STUMPED' ? 0.08 : 0.72;
+    if (dismissalType === 'BOWLED') {
+      commentary = `BOWLED!! ${bowlerName} shatters the stumps! ${batterName} departs!`;
+    } else if (dismissalType === 'LBW') {
+      commentary = `LBW!! Trapped plumb in front by ${bowlerName}! ${batterName} has to walk!`;
+    } else if (dismissalType === 'STUMPED') {
+      commentary = `STUMPED! Beaten in the flight off ${bowlerName} — sharp work behind the stumps!`;
+    } else if (dismissalType === 'CAUGHT BEHIND') {
+      commentary = `EDGED & GONE! Thin edge off ${bowlerName} carried safely to the keeper!`;
+    } else {
+      commentary = `CAUGHT at ${dirLabel}! ${batterName} mistimes the ${safeIntent.toLowerCase()} (${safeTiming}) straight to the fielder!`;
+    }
+  } else if (result === 6) {
+    distance = 1.12;
+    commentary = `SIX!! ${batterName} (${safeTiming} timing!) launches ${bowlerName} over ${dirLabel} into the stands!`;
+  } else if (result === 4) {
+    distance = 0.96;
+    commentary = isGuarded
+      ? `FOUR! ${batterName} splits the ${preset.label} field through ${dirLabel}!`
+      : `FOUR!! Open gap at ${dirLabel} — ${batterName} crunches it cleanly to the rope!`;
+  } else if (result === 2) {
+    distance = 0.62;
+    commentary = `${batterName} pushes ${bowlerName} into the gap at ${dirLabel} for a quick TWO.`;
+  } else if (result === 1) {
+    distance = 0.42;
+    commentary = `Worked neatly toward ${dirLabel} for a single.`;
+  } else {
+    distance = 0.16;
+    commentary = `${bowlerName} beats ${batterName} with a sharp ${safeLength.toLowerCase().replace('_', ' ')} ${safeDelivery.toLowerCase().replace('_', ' ')}. Dot ball!`;
+  }
+
   return {
     outcome: result,
     runs: result === 'W' ? 0 : result,
+    isExtra: false,
+    extraType: null,
     isWicket: result === 'W',
+    dismissalType,
+    countsAsBall: true,
+    direction: safeDir,
+    angle: DIRECTION_ANGLES[safeDir],
+    distance,
     intent: safeIntent,
+    timing: safeTiming,
+    line: safeLine,
+    length: safeLength,
     delivery: safeDelivery,
-    commentary: pickComment(result, batter?.name || 'Batter', bowler?.name || 'Bowler')
+    fieldPreset: presetKey,
+    commentary
   };
 }
 
@@ -167,17 +345,28 @@ export function createMatchState({ matchId, stage, teamA, teamB, formatOvers = 5
     wickets: 0,
     overs: 0,
     balls: 0,
+    isFreeHit: false,
+    fieldPreset: 'BALANCED',
+    partnershipRuns: 0,
+    partnershipBalls: 0,
+    batterStats: {},
     strikerId: null,
     nonStrikerId: null,
     outBatterIds: [],
     bowlerId: null,
     lastBowlerId: null,
     pendingIntent: null,
+    pendingDirection: null,
+    pendingTiming: null,
     pendingDelivery: null,
-    ballTimer: 10,
+    pendingLine: null,
+    pendingLength: null,
+    ballTimer: 12,
     lastBall: null,
     currentOverBalls: [],
     ballLog: [],
+    wagonWheel: [],
+    pitchMap: [],
     innings1Summary: null,
     innings2Summary: null,
     winnerCode: null,
@@ -216,16 +405,27 @@ export function startInnings(match, battingCode, bowlingCode, target = null) {
   match.wickets = 0;
   match.overs = 0;
   match.balls = 0;
+  match.isFreeHit = false;
+  match.fieldPreset = 'BALANCED';
+  match.partnershipRuns = 0;
+  match.partnershipBalls = 0;
+  match.batterStats = {};
   match.strikerId = null;
   match.nonStrikerId = null;
   match.outBatterIds = [];
   match.bowlerId = null;
   match.lastBowlerId = null;
   match.pendingIntent = null;
+  match.pendingDirection = null;
+  match.pendingTiming = null;
   match.pendingDelivery = null;
+  match.pendingLine = null;
+  match.pendingLength = null;
   match.currentOverBalls = [];
+  match.wagonWheel = [];
+  match.pitchMap = [];
   match.phase = 'OPENING_PICK';
-  match.ballTimer = 10;
+  match.ballTimer = 12;
 }
 
 export function resolveMatchToss(match, call) {
@@ -254,7 +454,7 @@ export function applyOpeningPair(match, strikerId, nonStrikerId) {
   const batTeam = getTeamByCode(match, match.battingCode);
   const valid = batTeam.squad.map((p) => p.id || p.name);
   const s = valid.includes(strikerId) ? strikerId : valid[0];
-  let ns = valid.includes(nonStrikerId) && nonStrikerId !== s ? nonStrikerId : valid.find((id) => id !== s);
+  const ns = valid.includes(nonStrikerId) && nonStrikerId !== s ? nonStrikerId : valid.find((id) => id !== s);
   match.strikerId = s;
   match.nonStrikerId = ns;
   match.phase = 'BOWLER_PICK';
@@ -266,9 +466,13 @@ export function applyBowlerPick(match, bowlerId) {
   const picked = candidates.find((p) => (p.id || p.name) === bowlerId) || candidates[0] || bowlTeam.squad[0];
   match.bowlerId = picked.id || picked.name;
   match.pendingIntent = null;
+  match.pendingDirection = null;
+  match.pendingTiming = null;
   match.pendingDelivery = null;
+  match.pendingLine = null;
+  match.pendingLength = null;
   match.phase = 'BALL_PICK';
-  match.ballTimer = 10;
+  match.ballTimer = 12;
 }
 
 export function applyNextBatter(match, batterId) {
@@ -280,56 +484,121 @@ export function applyNextBatter(match, batterId) {
   if (picked) {
     match.strikerId = picked.id || picked.name;
   }
+  match.partnershipRuns = 0;
+  match.partnershipBalls = 0;
   const overComplete = match.balls === 0 && match.overs > 0 && match.overs < match.formatOvers;
   match.phase = overComplete ? 'BOWLER_PICK' : 'BALL_PICK';
-  match.ballTimer = 10;
+  match.ballTimer = 12;
 }
 
-export function finishCurrentDelivery(match, randomRoll = null) {
+export function finishCurrentDelivery(match, { randomRoll = null, extrasRoll = null } = {}) {
   const batTeam = getTeamByCode(match, match.battingCode);
   const bowlTeam = getTeamByCode(match, match.bowlingCode);
   const batter = getPlayerById(batTeam, match.strikerId);
   const bowler = getPlayerById(bowlTeam, match.bowlerId);
 
-  const intent = match.pendingIntent || 'ROTATE';
-  const delivery = match.pendingDelivery || 'GOOD_LENGTH';
+  const bStat = match.batterStats[match.strikerId] || { runs: 0, balls: 0 };
+  const isDeathOvers = match.overs >= Math.max(1, match.formatOvers - 1);
+
   const ballResult = resolveBallOutcome({
     batter,
     bowler,
-    intent,
-    delivery,
+    intent: match.pendingIntent || 'ROTATE',
+    direction: match.pendingDirection || 'STRAIGHT',
+    timing: match.pendingTiming || 'GOOD',
+    line: match.pendingLine || 'OFF',
+    length: match.pendingLength || 'GOOD_LENGTH',
+    delivery: match.pendingDelivery || 'FAST_SEAM',
+    fieldPreset: match.fieldPreset || 'BALANCED',
     pitch: match.pitch,
-    randomRoll
+    isFreeHit: match.isFreeHit,
+    batterBallsFaced: bStat.balls,
+    isDeathOvers,
+    randomRoll,
+    extrasRoll
   });
 
   match.pendingIntent = null;
+  match.pendingDirection = null;
+  match.pendingTiming = null;
   match.pendingDelivery = null;
+  match.pendingLine = null;
+  match.pendingLength = null;
+
   match.runs += ballResult.runs;
+  match.partnershipRuns += ballResult.runs;
+
+  if (ballResult.countsAsBall) {
+    match.balls += 1;
+    match.partnershipBalls += 1;
+    bStat.balls += 1;
+    bStat.runs += ballResult.runs;
+    match.batterStats[match.strikerId] = bStat;
+    match.isFreeHit = false;
+  } else if (ballResult.triggersFreeHit) {
+    match.isFreeHit = true;
+  }
+
   if (ballResult.isWicket) {
     match.wickets += 1;
     match.outBatterIds.push(match.strikerId);
   }
-  match.balls += 1;
-  const label = ballResult.isWicket ? 'W' : String(ballResult.runs);
+
+  const label = ballResult.isExtra
+    ? ballResult.outcome
+    : ballResult.isWicket
+      ? 'W'
+      : String(ballResult.runs);
   match.currentOverBalls.push(label);
 
   const ballEntry = {
-    id: `${Date.now()}-${match.overs}-${match.balls}`,
-    overLabel: `${match.overs}.${match.balls}`,
+    id: `${Date.now()}-${match.overs}-${match.balls}-${crypto.randomInt(100, 999)}`,
+    overLabel: ballResult.countsAsBall ? `${match.overs}.${match.balls}` : `${match.overs}.${match.balls}*`,
     innings: match.inningsNumber,
     batterName: batter?.name || 'Batter',
     bowlerName: bowler?.name || 'Bowler',
     outcome: ballResult.outcome,
     runs: ballResult.runs,
+    isExtra: ballResult.isExtra,
+    extraType: ballResult.extraType,
     isWicket: ballResult.isWicket,
-    intent,
-    delivery,
+    dismissalType: ballResult.dismissalType,
+    direction: ballResult.direction,
+    angle: ballResult.angle,
+    distance: ballResult.distance,
+    intent: ballResult.intent,
+    timing: ballResult.timing,
+    line: ballResult.line,
+    length: ballResult.length,
+    delivery: ballResult.delivery,
+    fieldPreset: ballResult.fieldPreset,
     commentary: ballResult.commentary,
     timestamp: Date.now()
   };
+
   match.lastBall = ballEntry;
   match.ballLog.unshift(ballEntry);
-  if (match.ballLog.length > 30) match.ballLog = match.ballLog.slice(0, 30);
+  if (match.ballLog.length > 36) match.ballLog = match.ballLog.slice(0, 36);
+
+  if (!ballResult.isExtra) {
+    match.wagonWheel.push({
+      id: ballEntry.id,
+      outcome: ballResult.outcome,
+      runs: ballResult.runs,
+      isWicket: ballResult.isWicket,
+      direction: ballResult.direction,
+      angle: ballResult.angle,
+      distance: ballResult.distance
+    });
+  }
+  match.pitchMap.push({
+    id: ballEntry.id,
+    line: ballResult.line,
+    length: ballResult.length,
+    outcome: ballResult.outcome,
+    isWicket: ballResult.isWicket,
+    isExtra: ballResult.isExtra
+  });
 
   let overEnded = false;
   if (match.balls >= 6) {
@@ -346,7 +615,7 @@ export function finishCurrentDelivery(match, randomRoll = null) {
   const allOut = match.wickets >= maxWkts;
   const oversDone = match.overs >= match.formatOvers;
 
-  if (ballResult.runs % 2 === 1 && !ballResult.isWicket) {
+  if (!ballResult.isExtra && ballResult.runs % 2 === 1 && !ballResult.isWicket) {
     const tmp = match.strikerId;
     match.strikerId = match.nonStrikerId;
     match.nonStrikerId = tmp;
@@ -416,7 +685,7 @@ export function finishCurrentDelivery(match, randomRoll = null) {
   } else {
     match.phase = 'BALL_PICK';
   }
-  match.ballTimer = 10;
+  match.ballTimer = 12;
   return ballEntry;
 }
 
@@ -424,18 +693,22 @@ export function serializeMatch(match) {
   if (!match) return null;
   const batTeam = getTeamByCode(match, match.battingCode);
   const bowlTeam = getTeamByCode(match, match.bowlingCode);
-  const sanitizePlayer = (p) =>
-    p
-      ? {
-          id: p.id || p.name,
-          name: p.name,
-          role: p.role,
-          country: p.country,
-          isOverseas: p.isOverseas,
-          imageUrl: p.imageUrl || '',
-          isGoat: Boolean(p.isGoat)
-        }
-      : null;
+  const sanitizePlayer = (p) => {
+    if (!p) return null;
+    const id = p.id || p.name;
+    const bs = match.batterStats?.[id] || { runs: 0, balls: 0 };
+    return {
+      id,
+      name: p.name,
+      role: p.role,
+      country: p.country,
+      isOverseas: p.isOverseas,
+      imageUrl: p.imageUrl || '',
+      isGoat: Boolean(p.isGoat),
+      matchRuns: bs.runs,
+      matchBalls: bs.balls
+    };
+  };
 
   const totalBallsBowled = match.overs * 6 + match.balls;
   const maxBalls = match.formatOvers * 6;
@@ -452,6 +725,10 @@ export function serializeMatch(match) {
     formatOvers: match.formatOvers,
     pitch: match.pitch,
     isSuperOver: match.isSuperOver,
+    isFreeHit: match.isFreeHit,
+    fieldPreset: match.fieldPreset || 'BALANCED',
+    partnershipRuns: match.partnershipRuns || 0,
+    partnershipBalls: match.partnershipBalls || 0,
     phase: match.phase,
     teamA: {
       code: match.teamA.code,
@@ -492,6 +769,8 @@ export function serializeMatch(match) {
     lastBall: match.lastBall,
     currentOverBalls: match.currentOverBalls,
     ballLog: match.ballLog,
+    wagonWheel: match.wagonWheel,
+    pitchMap: match.pitchMap,
     innings1Summary: match.innings1Summary,
     innings2Summary: match.innings2Summary,
     winnerCode: match.winnerCode,

@@ -785,7 +785,7 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
       clearMatchTimer(room);
       const match = room.activeMatch;
       if (!match || match.phase !== 'BALL_PICK') return;
-      match.ballTimer = 10;
+      match.ballTimer = 12;
       room.matchTimerInterval = setInterval(() => {
         if (!room.activeMatch || room.activeMatch.phase !== 'BALL_PICK') {
           clearMatchTimer(room);
@@ -929,7 +929,25 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
       ack?.({ ok: true });
     });
 
-    socket.on('match_pick_ball', ({ roomCode, intent, delivery, clientId } = {}, ack) => {
+    socket.on('match_set_field', ({ roomCode, fieldPreset, clientId } = {}, ack) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      const playerId = String(clientId || socket.data.clientId || socket.id).trim();
+      const room = getRoom(code);
+      const match = room?.activeMatch;
+      if (!match) return ack?.({ ok: false, error: 'Match not active' });
+      const bowlTeam = match.bowlingCode === match.teamA.code ? match.teamA : match.teamB;
+      if (bowlTeam.ownerId !== playerId && room.hostId !== playerId) {
+        return ack?.({ ok: false, error: 'Only bowling captain can change field' });
+      }
+      const allowed = ['ATTACKING', 'BALANCED', 'DEATH_GUARD', 'OFF_TRAP', 'LEG_TRAP'];
+      const cleanPreset = String(fieldPreset || 'BALANCED').toUpperCase();
+      if (!allowed.includes(cleanPreset)) return ack?.({ ok: false, error: 'Invalid field preset' });
+      match.fieldPreset = cleanPreset;
+      emitMatchUpdate(room);
+      ack?.({ ok: true, fieldPreset: cleanPreset });
+    });
+
+    socket.on('match_pick_ball', ({ roomCode, intent, direction, timing, delivery, line, length, fieldPreset, clientId } = {}, ack) => {
       const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
       const playerId = String(clientId || socket.data.clientId || socket.id).trim();
       const room = getRoom(code);
@@ -941,9 +959,14 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
 
       if (intent && batTeam.ownerId === playerId) {
         match.pendingIntent = String(intent).toUpperCase();
+        if (direction) match.pendingDirection = String(direction).toUpperCase();
+        if (timing) match.pendingTiming = String(timing).toUpperCase();
       }
       if (delivery && bowlTeam.ownerId === playerId) {
         match.pendingDelivery = String(delivery).toUpperCase();
+        if (line) match.pendingLine = String(line).toUpperCase();
+        if (length) match.pendingLength = String(length).toUpperCase();
+        if (fieldPreset) match.fieldPreset = String(fieldPreset).toUpperCase();
       }
 
       if (match.pendingIntent && match.pendingDelivery) {

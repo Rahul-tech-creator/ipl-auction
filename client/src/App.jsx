@@ -368,6 +368,8 @@ export function App() {
             state={roomState}
             clientId={clientId}
             voice={voice}
+            soundEnabled={soundEnabled}
+            onToggleSound={() => setSoundEnabled((s) => !s)}
             onTossCall={(call) =>
               socket.emit('match_toss_call', { roomCode: roomState.roomCode, call, clientId })
             }
@@ -388,11 +390,13 @@ export function App() {
             onSelectNextBatter={(batterId) =>
               socket.emit('match_select_next_batter', { roomCode: roomState.roomCode, batterId, clientId })
             }
-            onPickBall={({ intent, delivery }) =>
+            onSetField={(fieldPreset) =>
+              socket.emit('match_set_field', { roomCode: roomState.roomCode, fieldPreset, clientId })
+            }
+            onPickBall={(payload) =>
               socket.emit('match_pick_ball', {
                 roomCode: roomState.roomCode,
-                intent,
-                delivery,
+                ...payload,
                 clientId
               })
             }
