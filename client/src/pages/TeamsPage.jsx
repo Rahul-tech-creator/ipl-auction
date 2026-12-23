@@ -26,7 +26,7 @@ export function TeamsPage() {
           Teams & Pre-Assigned <span className="text-red-500">GOATs</span>
         </h1>
         <p className="text-xs text-zinc-400 mt-1">
-          Every franchise starts with a ₹125 Cr purse and 1 retained icon automatically locked into slot #1 (max 15 players: 11 XI + 4 Subs).
+          Every franchise starts with a ₹120 Cr purse and 1 retained icon automatically locked into slot #1 (max 15 players: 11 XI + 4 Subs).
         </p>
       </div>
 
@@ -45,7 +45,7 @@ export function TeamsPage() {
                 </div>
                 <div className="text-right">
                   <div className="text-[10px] uppercase text-zinc-500 font-semibold">Starting Purse</div>
-                  <div className="text-lg font-black text-amber-400">{formatCr(12500)}</div>
+                  <div className="text-lg font-black text-amber-400">{formatCr(12000)}</div>
                 </div>
               </div>
 

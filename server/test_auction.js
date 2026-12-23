@@ -65,10 +65,10 @@ function testRuleEngineAndPool() {
   assert.strictEqual(formatLakhs(40), '₹40 L');
   assert.strictEqual(formatLakhs(120), '₹1.20 Cr');
 
-  assert.strictEqual(STARTING_PURSE, 12500, 'Starting purse must be 12500L (₹125 Cr)');
+  assert.strictEqual(STARTING_PURSE, 12000, 'Starting purse must be 12000L (₹120 Cr)');
 
   const kkr = buildTeamState('KKR', 'u1', 'Host');
-  assert.strictEqual(kkr.purse, 12500, 'KKR starts with ₹125 Cr purse');
+  assert.strictEqual(kkr.purse, 12000, 'KKR starts with ₹120 Cr purse');
   assert.strictEqual(kkr.overseasCount, 1, 'KKR starts with 1 overseas GOAT (Sunil Narine)');
   kkr.squad.push(
     { name: 'OS 2', role: 'BAT', isOverseas: true, rating: 88, soldPrice: 500 },
@@ -119,7 +119,7 @@ function testRuleEngineAndPool() {
   }));
   const xiNoWk = validatePlayingXI(noWkSquad, noWkSquad.slice(0, 11).map((p) => p.id));
   assert.strictEqual(xiNoWk.valid, false, 'Playing XI with 0 WK must be rejected');
-  console.log('PASS [15-Squad+XI]: ₹125 Cr purse, 15 max, 6 OS max in squad, 4 OS max & 1 WK min in Playing XI verified.');
+  console.log('PASS [15-Squad+XI]: ₹120 Cr purse, 15 max, 6 OS max in squad, 4 OS max & 1 WK min in Playing XI verified.');
 
   const rcb = buildTeamState('RCB', 'u2', 'Guest');
   for (let i = 0; i < 4; i += 1) rcb.squad.push({ name: `B${i}`, role: 'BAT', isOverseas: false, rating: 82 });
@@ -392,7 +392,7 @@ async function run() {
     assert.strictEqual(soldPayload.result.price, customRaise);
     const winnerCode = soldPayload.result.teamCode;
     const winnerTeam = soldPayload.state.teams.find((t) => t.code === winnerCode);
-    assert.strictEqual(winnerTeam.purse, 12500 - customRaise, 'Purse must deduct exact integer Lakhs from ₹125 Cr');
+    assert.strictEqual(winnerTeam.purse, 12000 - customRaise, 'Purse must deduct exact integer Lakhs from ₹120 Cr');
     console.log(`PASS [SkipTimer+Sold]: skip_timer accelerated to ${skipRes.timer}s and SOLD ${p1.name} to ${winnerCode} for ${formatLakhs(customRaise)}.`);
 
     c1.disconnect();
