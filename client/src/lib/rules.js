@@ -1,9 +1,11 @@
-export const MAX_SQUAD_SIZE = 11;
-export const MAX_OVERSEAS = 4;
+export const MIN_SQUAD_SIZE = 11;
+export const MAX_SQUAD_SIZE = 15;
+export const MAX_OVERSEAS = 6;
+export const MAX_XI_OVERSEAS = 4;
 export const MIN_SLOT_RESERVE = 20;
-export const MAX_BAT = 5;
-export const MAX_BOWL = 5;
-export const MAX_ALL = 4;
+export const MAX_BAT = 7;
+export const MAX_BOWL = 7;
+export const MAX_ALL = 5;
 export const MIN_BOWLING_OPTIONS = 3;
 
 export function formatCr(lakhs) {
@@ -42,7 +44,6 @@ export function checkClientBidEligibility({ team, player, bidAmount, currentBid,
 
   const stats = team.stats || {
     total: (team.squad || []).length,
-    remainingSlots: Math.max(0, MAX_SQUAD_SIZE - (team.squad || []).length),
     batCount: (team.squad || []).filter((p) => p.role === 'BAT').length,
     bowlCount: (team.squad || []).filter((p) => p.role === 'BOWL').length,
     allCount: (team.squad || []).filter((p) => p.role === 'ALL').length,
@@ -51,12 +52,12 @@ export function checkClientBidEligibility({ team, player, bidAmount, currentBid,
     bowlingOptions: (team.squad || []).filter((p) => p.role === 'BOWL' || p.role === 'ALL').length
   };
 
-  if (stats.total >= MAX_SQUAD_SIZE) return { ok: false, reason: `Squad full (${MAX_SQUAD_SIZE}/${MAX_SQUAD_SIZE})` };
+  if (stats.total >= MAX_SQUAD_SIZE) return { ok: false, reason: `SQUAD FULL (${MAX_SQUAD_SIZE}/${MAX_SQUAD_SIZE})` };
   if (player.isOverseas && stats.overseasCount >= MAX_OVERSEAS) {
     return { ok: false, reason: `Overseas limit reached (${stats.overseasCount}/${MAX_OVERSEAS})` };
   }
-  if (stats.remainingSlots === 1 && stats.wkCount === 0 && player.role !== 'WK') {
-    return { ok: false, reason: 'Mandatory WK required for final slot' };
+  if (stats.total === MIN_SQUAD_SIZE - 1 && stats.wkCount === 0 && player.role !== 'WK') {
+    return { ok: false, reason: 'Mandatory WK required before completing Playing XI' };
   }
   if (player.role === 'BAT' && stats.batCount >= MAX_BAT) {
     return { ok: false, reason: `Max batters reached (${stats.batCount}/${MAX_BAT})` };
@@ -68,11 +69,11 @@ export function checkClientBidEligibility({ team, player, bidAmount, currentBid,
     return { ok: false, reason: `Max all-rounders reached (${stats.allCount}/${MAX_ALL})` };
   }
 
-  const slotsLeftAfter = Math.max(0, stats.remainingSlots - 1);
+  const mandatoryLeftAfter = Math.max(0, MIN_SQUAD_SIZE - (stats.total + 1));
   const addedBowling = player.role === 'BOWL' || player.role === 'ALL' ? 1 : 0;
   const neededBowling = Math.max(0, MIN_BOWLING_OPTIONS - (stats.bowlingOptions + addedBowling));
-  if (neededBowling > slotsLeftAfter) {
-    return { ok: false, reason: `Need ${neededBowling} BOWL/ALL in remaining ${slotsLeftAfter} slot(s)` };
+  if (stats.total < MIN_SQUAD_SIZE && neededBowling > mandatoryLeftAfter) {
+    return { ok: false, reason: `Need ${neededBowling} BOWL/ALL in remaining ${mandatoryLeftAfter} mandatory slot(s)` };
   }
 
   const purse = Math.round(team.purse);
@@ -80,11 +81,11 @@ export function checkClientBidEligibility({ team, player, bidAmount, currentBid,
     return { ok: false, reason: `Insufficient purse (${formatCr(purse)} left)` };
   }
 
-  const minReserve = slotsLeftAfter * MIN_SLOT_RESERVE;
+  const minReserve = mandatoryLeftAfter * MIN_SLOT_RESERVE;
   if (purse - amount < minReserve) {
     return {
       ok: false,
-      reason: `Insufficient purse for remaining slots (keep ${formatCr(minReserve)})`
+      reason: `Insufficient purse for mandatory XI slots (keep ${formatCr(minReserve)})`
     };
   }
 

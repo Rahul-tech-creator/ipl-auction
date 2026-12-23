@@ -20,12 +20,16 @@ import {
   createMatchState,
   resolveMatchToss,
   applyTossDecision,
+  applyPlayingXI,
+  autoLockRemainingXIs,
+  applyImpactSub,
   applyOpeningPair,
   applyBowlerPick,
   applyNextBatter,
   finishCurrentDelivery,
   serializeMatch
 } from '../matchEngine.js';
+import { autoPickBestXI } from '../utils/rules.js';
 
 const TIMER_SECONDS = 30;
 const REVEAL_MS = 3200;
@@ -866,6 +870,27 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
       ack?.({ ok: true, toss });
     });
 
+    function startXITimer(room) {
+      clearMatchTimer(room);
+      const match = room.activeMatch;
+      if (!match || match.phase !== 'XI_PICK') return;
+      match.xiTimer = 30;
+      room.matchTimerInterval = setInterval(() => {
+        if (!room.activeMatch || room.activeMatch.phase !== 'XI_PICK') {
+          clearMatchTimer(room);
+          return;
+        }
+        room.activeMatch.xiTimer -= 1;
+        io.to(room.roomCode).emit('match_xi_timer_tick', { timer: Math.max(0, room.activeMatch.xiTimer) });
+        if (room.activeMatch.xiTimer <= 0) {
+          clearMatchTimer(room);
+          autoLockRemainingXIs(room.activeMatch);
+          emitSystemMessage(room, 'Playing XIs locked! Openers heading to the crease.');
+          emitMatchUpdate(room);
+        }
+      }, 1000);
+    }
+
     socket.on('match_toss_decision', ({ roomCode, decision, clientId } = {}, ack) => {
       const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
       const playerId = String(clientId || socket.data.clientId || socket.id).trim();
@@ -877,9 +902,81 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
         return ack?.({ ok: false, error: 'Waiting for toss winner' });
       }
       applyTossDecision(match, decision);
-      emitSystemMessage(room, `${match.toss.winnerCode} elected to ${match.toss.decision} first.`);
+      startXITimer(room);
+      emitSystemMessage(room, `${match.toss.winnerCode} elected to ${match.toss.decision} first. Select your Playing XI!`);
       emitMatchUpdate(room);
       ack?.({ ok: true });
+    });
+
+    socket.on('match_select_xi', ({ roomCode, teamCode, xiIds, impactSubId, clientId } = {}, ack) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      const playerId = String(clientId || socket.data.clientId || socket.id).trim();
+      const room = getRoom(code);
+      const match = room?.activeMatch;
+      if (!match || match.phase !== 'XI_PICK') return ack?.({ ok: false, error: 'XI selection not active' });
+
+      const targetCode = String(teamCode || '').trim().toUpperCase() || (match.teamA.ownerId === playerId ? match.teamA.code : match.teamB.code);
+      const team = match.teamA.code === targetCode ? match.teamA : match.teamB;
+      if (team.ownerId !== playerId && room.hostId !== playerId) {
+        return ack?.({ ok: false, error: 'Only that team captain can lock Playing XI' });
+      }
+
+      const result = applyPlayingXI(match, team.code, { xiIds, impactSubId });
+      if (!result.ok) return ack?.({ ok: false, error: result.error });
+
+      if (match.phase === 'OPENING_PICK') {
+        clearMatchTimer(room);
+        emitSystemMessage(room, 'Both Playing XIs locked! Select opening pair.');
+      } else {
+        emitSystemMessage(room, `${team.code} locked their Playing XI!`);
+      }
+      emitMatchUpdate(room);
+      ack?.({ ok: true });
+    });
+
+    socket.on('match_auto_pick_xi', ({ roomCode, teamCode, clientId } = {}, ack) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      const playerId = String(clientId || socket.data.clientId || socket.id).trim();
+      const room = getRoom(code);
+      const match = room?.activeMatch;
+      if (!match || match.phase !== 'XI_PICK') return ack?.({ ok: false, error: 'XI selection not active' });
+
+      const targetCode = String(teamCode || '').trim().toUpperCase() || (match.teamA.ownerId === playerId ? match.teamA.code : match.teamB.code);
+      const team = match.teamA.code === targetCode ? match.teamA : match.teamB;
+      if (team.ownerId !== playerId && room.hostId !== playerId) {
+        return ack?.({ ok: false, error: 'Only that team captain can lock Playing XI' });
+      }
+
+      const auto = autoPickBestXI(team.fullSquad || team.squad);
+      const result = applyPlayingXI(match, team.code, auto);
+      if (!result.ok) return ack?.({ ok: false, error: result.error });
+
+      if (match.phase === 'OPENING_PICK') {
+        clearMatchTimer(room);
+        emitSystemMessage(room, 'Both Playing XIs locked! Select opening pair.');
+      }
+      emitMatchUpdate(room);
+      ack?.({ ok: true, ...auto });
+    });
+
+    socket.on('match_use_impact_sub', ({ roomCode, outPlayerId, clientId } = {}, ack) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      const playerId = String(clientId || socket.data.clientId || socket.id).trim();
+      const room = getRoom(code);
+      const match = room?.activeMatch;
+      if (!match || match.phase === 'COMPLETED' || match.phase === 'TOSS' || match.phase === 'XI_PICK') {
+        return ack?.({ ok: false, error: 'Impact Sub not available right now' });
+      }
+
+      const team = match.teamA.ownerId === playerId ? match.teamA : match.teamB.ownerId === playerId ? match.teamB : null;
+      if (!team) return ack?.({ ok: false, error: 'Only playing captains can use Impact Sub' });
+
+      const result = applyImpactSub(match, team.code, outPlayerId);
+      if (!result.ok) return ack?.({ ok: false, error: result.error });
+
+      emitSystemMessage(room, `IMPACT SUB! ${team.code} brings in ${result.sub.inName} for ${result.sub.outName}!`);
+      emitMatchUpdate(room);
+      ack?.({ ok: true, sub: result.sub });
     });
 
     socket.on('match_select_openers', ({ roomCode, strikerId, nonStrikerId, clientId } = {}, ack) => {

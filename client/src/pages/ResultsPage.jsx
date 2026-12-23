@@ -196,7 +196,7 @@ export function ResultsPage({ state, clientId, onPlayTournament, onBackHome }) {
                   </div>
                   <div className="bg-zinc-950/70 border border-white/10 rounded-xl p-2.5 text-center">
                     <div className="text-[10px] text-zinc-500 uppercase font-semibold">Overseas</div>
-                    <div className="text-sm font-bold text-white mt-0.5">{stats.overseasCount}/4</div>
+                    <div className="text-sm font-bold text-white mt-0.5">{stats.overseasCount}/6</div>
                   </div>
                 </div>
 
@@ -205,8 +205,13 @@ export function ResultsPage({ state, clientId, onPlayTournament, onBackHome }) {
                   <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10">BOWL {stats.bowlCount}</span>
                   <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10">ALL {stats.allCount}</span>
                   <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10">WK {stats.wkCount}</span>
+                  {a.benchDepthBonus > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 font-bold">
+                      Bench +{a.benchDepthBonus}
+                    </span>
+                  )}
                   <span className="ml-auto inline-flex items-center gap-1 text-zinc-400">
-                    <ShieldCheck className="w-3.5 h-3.5" /> {team.squad?.length || 0}/11
+                    <ShieldCheck className="w-3.5 h-3.5" /> {team.squad?.length || 0}/15
                   </span>
                 </div>
 

@@ -149,8 +149,18 @@ export function AuctionRoomPage({
             <div className="hidden sm:flex items-center gap-3 px-3.5 py-2 rounded-xl bg-zinc-950/70 border border-white/10 text-xs">
               <span className="font-black text-red-400">{myTeam.code}</span>
               <span className="text-amber-400 font-bold">{formatCr(myTeam.purse)}</span>
-              <span className="text-zinc-400">{myTeam.squad?.length || 0}/11</span>
-              <span className="text-zinc-400">OS {myTeam.stats?.overseasCount ?? 0}/4</span>
+              <span className="text-white font-bold">{myTeam.squad?.length || 0}/15</span>
+              {(myTeam.squad?.length || 0) >= 11 && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[9px] font-black">
+                  ✓ Qualified
+                </span>
+              )}
+              {(myTeam.squad?.length || 0) > 11 && (
+                <span className="text-zinc-400 text-[10px]">
+                  Subs: {(myTeam.squad?.length || 0) - 11}/4
+                </span>
+              )}
+              <span className="text-zinc-400">OS {myTeam.stats?.overseasCount ?? 0}/6</span>
               {myTeam.disqualified && (
                 <span className="px-1.5 py-0.5 rounded bg-red-600/30 text-red-300 text-[9px] font-black">DQ</span>
               )}
@@ -520,14 +530,14 @@ export function AuctionRoomPage({
                           </div>
                         </div>
                         <div className="grid grid-cols-5 gap-1.5 mt-3 text-center text-[10px]">
-                          <div className="rounded-lg bg-white/5 py-1 text-zinc-300 font-semibold">{team.squad?.length || 0}/11</div>
+                          <div className="rounded-lg bg-white/5 py-1 text-zinc-300 font-semibold">{team.squad?.length || 0}/15</div>
                           <div className="rounded-lg bg-white/5 py-1 text-zinc-300">BAT {s.batCount ?? 0}</div>
                           <div className="rounded-lg bg-white/5 py-1 text-zinc-300">BOWL {s.bowlCount ?? 0}</div>
                           <div className="rounded-lg bg-white/5 py-1 text-zinc-300">ALL {s.allCount ?? 0}</div>
                           <div className="rounded-lg bg-white/5 py-1 text-zinc-300">WK {s.wkCount ?? 0}</div>
                         </div>
                         <div className="mt-2 flex items-center justify-between text-[11px] text-zinc-400">
-                          <span>Overseas: <strong className={s.overseasCount >= 4 ? 'text-red-400' : 'text-white'}>{s.overseasCount ?? 0}/4</strong></span>
+                          <span>Overseas: <strong className={s.overseasCount >= 6 ? 'text-red-400' : 'text-white'}>{s.overseasCount ?? 0}/6</strong></span>
                           <span>Spent: <strong className="text-zinc-200">{formatCr(team.totalSpent)}</strong></span>
                         </div>
                       </div>

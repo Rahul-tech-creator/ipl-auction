@@ -129,6 +129,14 @@ export function App() {
       );
     };
 
+    const onMatchXiTimerTick = ({ timer }) => {
+      setRoomState((prev) =>
+        prev?.activeMatch
+          ? { ...prev, activeMatch: { ...prev.activeMatch, xiTimer: timer } }
+          : prev
+      );
+    };
+
     const onKicked = ({ reason }) => {
       voice.leaveVoice();
       clearSessionRoom();
@@ -176,6 +184,7 @@ export function App() {
     socket.on('auction_completed', onAuctionCompleted);
     socket.on('match_updated', onMatchUpdated);
     socket.on('match_timer_tick', onMatchTimerTick);
+    socket.on('match_xi_timer_tick', onMatchXiTimerTick);
     socket.on('kicked', onKicked);
     socket.on('chat_message', onChatMessage);
     socket.on('reaction_burst', onReactionBurst);
@@ -193,6 +202,7 @@ export function App() {
       socket.off('auction_completed', onAuctionCompleted);
       socket.off('match_updated', onMatchUpdated);
       socket.off('match_timer_tick', onMatchTimerTick);
+      socket.off('match_xi_timer_tick', onMatchXiTimerTick);
       socket.off('kicked', onKicked);
       socket.off('chat_message', onChatMessage);
       socket.off('reaction_burst', onReactionBurst);
@@ -389,6 +399,29 @@ export function App() {
             }
             onSelectNextBatter={(batterId) =>
               socket.emit('match_select_next_batter', { roomCode: roomState.roomCode, batterId, clientId })
+            }
+            onSelectXI={({ teamCode, xiIds, impactSubId }) =>
+              socket.emit('match_select_xi', {
+                roomCode: roomState.roomCode,
+                teamCode,
+                xiIds,
+                impactSubId,
+                clientId
+              })
+            }
+            onAutoPickXI={(teamCode) =>
+              socket.emit('match_auto_pick_xi', {
+                roomCode: roomState.roomCode,
+                teamCode,
+                clientId
+              })
+            }
+            onUseImpactSub={(outPlayerId) =>
+              socket.emit('match_use_impact_sub', {
+                roomCode: roomState.roomCode,
+                outPlayerId,
+                clientId
+              })
             }
             onSetField={(fieldPreset) =>
               socket.emit('match_set_field', { roomCode: roomState.roomCode, fieldPreset, clientId })

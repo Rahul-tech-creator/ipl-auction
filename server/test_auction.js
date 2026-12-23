@@ -3,7 +3,10 @@ import { io } from 'socket.io-client';
 import { SEED_PLAYERS } from './data/players.js';
 import { IPL_TEAMS } from './data/teams.js';
 import {
+  STARTING_PURSE,
   validateBid,
+  validatePlayingXI,
+  autoPickBestXI,
   checkDisqualification,
   getBidIncrement,
   enrichTeamsWithPredictions,
@@ -14,6 +17,9 @@ import {
   createMatchState,
   resolveMatchToss,
   applyTossDecision,
+  applyPlayingXI,
+  autoLockRemainingXIs,
+  applyImpactSub,
   applyOpeningPair,
   applyBowlerPick,
   finishCurrentDelivery
@@ -59,22 +65,61 @@ function testRuleEngineAndPool() {
   assert.strictEqual(formatLakhs(40), '₹40 L');
   assert.strictEqual(formatLakhs(120), '₹1.20 Cr');
 
+  assert.strictEqual(STARTING_PURSE, 12500, 'Starting purse must be 12500L (₹125 Cr)');
+
   const kkr = buildTeamState('KKR', 'u1', 'Host');
+  assert.strictEqual(kkr.purse, 12500, 'KKR starts with ₹125 Cr purse');
   assert.strictEqual(kkr.overseasCount, 1, 'KKR starts with 1 overseas GOAT (Sunil Narine)');
   kkr.squad.push(
     { name: 'OS 2', role: 'BAT', isOverseas: true, rating: 88, soldPrice: 500 },
     { name: 'OS 3', role: 'WK', isOverseas: true, rating: 88, soldPrice: 500 },
-    { name: 'OS 4', role: 'BOWL', isOverseas: true, rating: 88, soldPrice: 500 }
+    { name: 'OS 4', role: 'BOWL', isOverseas: true, rating: 88, soldPrice: 500 },
+    { name: 'OS 5', role: 'BAT', isOverseas: true, rating: 86, soldPrice: 500 },
+    { name: 'OS 6', role: 'BOWL', isOverseas: true, rating: 86, soldPrice: 500 }
   );
   const osCheck = validateBid({
     team: kkr,
-    player: { name: 'OS 5', role: 'BAT', isOverseas: true, basePrice: 200, rating: 90 },
+    player: { name: 'OS 7', role: 'BAT', isOverseas: true, basePrice: 200, rating: 90 },
     bidAmount: 200,
     currentBid: 200,
     highestBidderCode: null
   });
-  assert.strictEqual(osCheck.valid, false, '5th overseas player must be rejected');
+  assert.strictEqual(osCheck.valid, false, '7th overseas player must be rejected');
   assert.match(osCheck.reason, /Overseas limit reached/i);
+
+  const full15 = buildTeamState('CSK', 'u9', 'Full');
+  for (let i = 0; i < 14; i += 1) {
+    full15.squad.push({ name: `P${i}`, role: i < 5 ? 'BAT' : i < 10 ? 'BOWL' : 'ALL', isOverseas: false, rating: 82 });
+  }
+  const sixteenth = validateBid({
+    team: full15,
+    player: { name: 'P16', role: 'BAT', isOverseas: false, basePrice: 20, rating: 80 },
+    bidAmount: 20,
+    currentBid: 20,
+    highestBidderCode: null
+  });
+  assert.strictEqual(sixteenth.valid, false, '16th player must be blocked');
+  assert.match(sixteenth.reason, /SQUAD FULL/i);
+
+  const xiTooManyOS = validatePlayingXI(
+    [
+      ...kkr.squad,
+      { id: 'i1', name: 'I1', role: 'BAT', isOverseas: false, rating: 80 },
+      { id: 'i2', name: 'I2', role: 'BOWL', isOverseas: false, rating: 80 },
+      { id: 'i3', name: 'I3', role: 'BOWL', isOverseas: false, rating: 80 },
+      { id: 'i4', name: 'I4', role: 'BAT', isOverseas: false, rating: 80 },
+      { id: 'i5', name: 'I5', role: 'ALL', isOverseas: false, rating: 80 }
+    ],
+    [...kkr.squad.map((p) => p.id || p.name), 'i1', 'i2', 'i3', 'i4', 'i5']
+  );
+  assert.strictEqual(xiTooManyOS.valid, false, 'Playing XI with > 4 OS must be rejected');
+
+  const noWkSquad = Array.from({ length: 12 }, (_, i) => ({
+    id: `nwk-${i}`, name: `NWK ${i}`, role: i < 6 ? 'BAT' : 'BOWL', isOverseas: false, rating: 80
+  }));
+  const xiNoWk = validatePlayingXI(noWkSquad, noWkSquad.slice(0, 11).map((p) => p.id));
+  assert.strictEqual(xiNoWk.valid, false, 'Playing XI with 0 WK must be rejected');
+  console.log('PASS [15-Squad+XI]: ₹125 Cr purse, 15 max, 6 OS max in squad, 4 OS max & 1 WK min in Playing XI verified.');
 
   const rcb = buildTeamState('RCB', 'u2', 'Guest');
   for (let i = 0; i < 4; i += 1) rcb.squad.push({ name: `B${i}`, role: 'BAT', isOverseas: false, rating: 82 });
@@ -137,9 +182,18 @@ function testRuleEngineAndPool() {
   assert.ok(t6.matches.some((m) => m.id === 'q1') && t6.matches.some((m) => m.id === 'elim'));
 
   const [mA, mB] = mkTeams(2);
+  mA.squad.push({ id: 'mA-sub', name: 'Impact Star', role: 'BAT', isOverseas: false, rating: 88, stats: { strikeRate: 165, economy: 0 } });
   const match = createMatchState({ matchId: 'final', stage: 'Final', teamA: mA, teamB: mB, formatOvers: 2 });
   resolveMatchToss(match, 'HEADS');
   applyTossDecision(match, 'BAT');
+  assert.strictEqual(match.phase, 'XI_PICK', 'Match must enter XI_PICK after toss decision');
+  const autoA = autoPickBestXI(match.teamA.fullSquad);
+  applyPlayingXI(match, match.teamA.code, { xiIds: autoA.xiIds, impactSubId: 'mA-sub' });
+  autoLockRemainingXIs(match);
+  assert.strictEqual(match.phase, 'OPENING_PICK', 'Match moves to OPENING_PICK once both XIs locked');
+  const subRes = applyImpactSub(match, match.teamA.code, match.teamA.squad[match.teamA.squad.length - 1].id);
+  assert.strictEqual(subRes.ok, true, 'Impact Sub swap must succeed once per match');
+  assert.strictEqual(applyImpactSub(match, match.teamA.code, match.teamA.squad[0].id).ok, false, 'Impact Sub cannot be used twice');
   applyOpeningPair(match, mA.squad[0].id, mA.squad[1].id);
   applyBowlerPick(match, mB.squad[5].id);
   for (let i = 0; i < 6; i += 1) {
@@ -162,7 +216,7 @@ function testRuleEngineAndPool() {
   match.balls = 5;
   match.pendingIntent = 'DEFEND';
   match.pendingDelivery = 'GOOD_LENGTH';
-  finishCurrentDelivery(match, 0.05);
+  finishCurrentDelivery(match, { randomRoll: 0.05, extrasRoll: 0.5 });
   assert.strictEqual(match.isSuperOver, true, 'Tied match must trigger Super Over');
 
   recordTournamentResult(t2, 'final', { winnerCode: t2.matches[0].teamACode, loserCode: t2.matches[0].teamBCode, summary: 'Won!' });
@@ -338,7 +392,7 @@ async function run() {
     assert.strictEqual(soldPayload.result.price, customRaise);
     const winnerCode = soldPayload.result.teamCode;
     const winnerTeam = soldPayload.state.teams.find((t) => t.code === winnerCode);
-    assert.strictEqual(winnerTeam.purse, 10000 - customRaise, 'Purse must deduct exact integer Lakhs');
+    assert.strictEqual(winnerTeam.purse, 12500 - customRaise, 'Purse must deduct exact integer Lakhs from ₹125 Cr');
     console.log(`PASS [SkipTimer+Sold]: skip_timer accelerated to ${skipRes.timer}s and SOLD ${p1.name} to ${winnerCode} for ${formatLakhs(customRaise)}.`);
 
     c1.disconnect();

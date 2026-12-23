@@ -14,7 +14,7 @@ export function GoatReveal({ teams }) {
           Retained Franchise <span className="text-red-500">GOATs</span>
         </h1>
         <p className="text-sm text-zinc-400 mt-2">
-          Starting purse is <span className="text-amber-400 font-semibold">{formatCr(10000)}</span> per franchise. Live bidding begins momentarily.
+          Starting purse is <span className="text-amber-400 font-semibold">{formatCr(12500)}</span> per franchise. Live bidding begins momentarily.
         </p>
       </div>
 

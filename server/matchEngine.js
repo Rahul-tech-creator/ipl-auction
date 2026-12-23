@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { validatePlayingXI, autoPickBestXI } from './utils/rules.js';
 
 export const PITCHES = ['Batting Paradise', 'Pace Bounce', 'Spin Track'];
 export const BAT_INTENTS = ['DEFEND', 'ROTATE', 'ATTACK', 'POWER_HIT'];
@@ -321,15 +322,25 @@ export function createMatchState({ matchId, stage, teamA, teamB, formatOvers = 5
       name: teamA.name,
       ownerId: teamA.ownerId,
       ownerName: teamA.ownerName,
-      squad: teamA.squad
+      fullSquad: teamA.squad,
+      squad: teamA.squad.slice(0, 11),
+      xiLocked: false,
+      impactSubId: null,
+      impactSubUsed: false
     },
     teamB: {
       code: teamB.code,
       name: teamB.name,
       ownerId: teamB.ownerId,
       ownerName: teamB.ownerName,
-      squad: teamB.squad
+      fullSquad: teamB.squad,
+      squad: teamB.squad.slice(0, 11),
+      xiLocked: false,
+      impactSubId: null,
+      impactSubUsed: false
     },
+    xiTimer: 30,
+    lastImpactSub: null,
     toss: {
       callerCode: teamA.code,
       call: null,
@@ -447,7 +458,91 @@ export function applyTossDecision(match, decision) {
   const batFirst = chooseBat ? winner : loser;
   const bowlFirst = chooseBat ? loser : winner;
   match.inningsNumber = 1;
-  startInnings(match, batFirst, bowlFirst, null);
+  match.battingCode = batFirst;
+  match.bowlingCode = bowlFirst;
+  match.phase = 'XI_PICK';
+  match.xiTimer = 30;
+}
+
+export function applyPlayingXI(match, teamCode, { xiIds, impactSubId } = {}) {
+  const team = getTeamByCode(match, teamCode);
+  if (!team) return { ok: false, error: 'Team not found' };
+
+  const sourceSquad = team.fullSquad || team.squad;
+  const check = validatePlayingXI(sourceSquad, xiIds);
+  if (!check.valid) return { ok: false, error: check.reason };
+
+  const xiSet = new Set(xiIds);
+  const pickedXI = sourceSquad.filter((p) => xiSet.has(p.id || p.name));
+  const bench = sourceSquad.filter((p) => !xiSet.has(p.id || p.name));
+  const validSub = bench.find((p) => (p.id || p.name) === impactSubId) || bench[0] || null;
+
+  team.squad = pickedXI;
+  team.xiLocked = true;
+  team.impactSubId = validSub ? validSub.id || validSub.name : null;
+
+  if (match.teamA.xiLocked && match.teamB.xiLocked) {
+    startInnings(match, match.battingCode, match.bowlingCode, null);
+  }
+  return { ok: true, impactSubId: team.impactSubId };
+}
+
+export function autoLockRemainingXIs(match) {
+  for (const team of [match.teamA, match.teamB]) {
+    if (!team.xiLocked) {
+      const auto = autoPickBestXI(team.fullSquad || team.squad);
+      applyPlayingXI(match, team.code, auto);
+    }
+  }
+  if (match.phase === 'XI_PICK') {
+    startInnings(match, match.battingCode, match.bowlingCode, null);
+  }
+}
+
+export function applyImpactSub(match, teamCode, outPlayerId) {
+  const team = getTeamByCode(match, teamCode);
+  if (!team) return { ok: false, error: 'Team not found' };
+  if (team.impactSubUsed) return { ok: false, error: 'Impact Sub already used in this match' };
+  if (!team.impactSubId) return { ok: false, error: 'No Impact Sub designated on bench' };
+
+  const sourceSquad = team.fullSquad || team.squad;
+  const subPlayer = sourceSquad.find((p) => (p.id || p.name) === team.impactSubId);
+  if (!subPlayer) return { ok: false, error: 'Impact Sub not found' };
+
+  const outIdx = team.squad.findIndex((p) => (p.id || p.name) === outPlayerId);
+  const targetIdx = outIdx >= 0 ? outIdx : team.squad.length - 1;
+  const outPlayer = team.squad[targetIdx];
+  const outId = outPlayer?.id || outPlayer?.name;
+
+  team.squad[targetIdx] = subPlayer;
+  team.impactSubUsed = true;
+
+  if (match.strikerId === outId) match.strikerId = subPlayer.id || subPlayer.name;
+  if (match.nonStrikerId === outId) match.nonStrikerId = subPlayer.id || subPlayer.name;
+  if (match.bowlerId === outId) match.bowlerId = subPlayer.id || subPlayer.name;
+
+  match.lastImpactSub = {
+    teamCode: team.code,
+    inName: subPlayer.name,
+    outName: outPlayer?.name || 'Player',
+    timestamp: Date.now()
+  };
+
+  match.ballLog.unshift({
+    id: `impact-${Date.now()}`,
+    overLabel: `${match.overs}.${match.balls}`,
+    innings: match.inningsNumber,
+    batterName: subPlayer.name,
+    bowlerName: outPlayer?.name || '',
+    outcome: 'SUB',
+    runs: 0,
+    isExtra: false,
+    isWicket: false,
+    commentary: `IMPACT SUB! ${team.code} brings in ${subPlayer.name} for ${outPlayer?.name || 'player'}!`,
+    timestamp: Date.now()
+  });
+
+  return { ok: true, sub: match.lastImpactSub };
 }
 
 export function applyOpeningPair(match, strikerId, nonStrikerId) {
@@ -729,12 +824,18 @@ export function serializeMatch(match) {
     fieldPreset: match.fieldPreset || 'BALANCED',
     partnershipRuns: match.partnershipRuns || 0,
     partnershipBalls: match.partnershipBalls || 0,
+    xiTimer: match.xiTimer ?? 30,
+    lastImpactSub: match.lastImpactSub || null,
     phase: match.phase,
     teamA: {
       code: match.teamA.code,
       name: match.teamA.name,
       ownerId: match.teamA.ownerId,
       ownerName: match.teamA.ownerName,
+      xiLocked: Boolean(match.teamA.xiLocked),
+      impactSubId: match.teamA.impactSubId || null,
+      impactSubUsed: Boolean(match.teamA.impactSubUsed),
+      fullSquad: (match.teamA.fullSquad || match.teamA.squad).map(sanitizePlayer),
       squad: match.teamA.squad.map(sanitizePlayer)
     },
     teamB: {
@@ -742,6 +843,10 @@ export function serializeMatch(match) {
       name: match.teamB.name,
       ownerId: match.teamB.ownerId,
       ownerName: match.teamB.ownerName,
+      xiLocked: Boolean(match.teamB.xiLocked),
+      impactSubId: match.teamB.impactSubId || null,
+      impactSubUsed: Boolean(match.teamB.impactSubUsed),
+      fullSquad: (match.teamB.fullSquad || match.teamB.squad).map(sanitizePlayer),
       squad: match.teamB.squad.map(sanitizePlayer)
     },
     toss: match.toss,

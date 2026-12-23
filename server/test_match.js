@@ -5,6 +5,7 @@ import {
   createMatchState,
   resolveMatchToss,
   applyTossDecision,
+  autoLockRemainingXIs,
   applyOpeningPair,
   applyBowlerPick,
   finishCurrentDelivery,
@@ -30,6 +31,7 @@ function run() {
   const match = createMatchState({ matchId: 'm1', stage: 'Final', teamA: tA, teamB: tB, formatOvers: 2 });
   resolveMatchToss(match, 'HEADS');
   applyTossDecision(match, 'BAT');
+  autoLockRemainingXIs(match);
   const batFirst = match.battingCode === 'RCB' ? tA : tB;
   const bowlFirst = match.bowlingCode === 'CSK' ? tB : tA;
   applyOpeningPair(match, batFirst.squad[0].id, batFirst.squad[1].id);
@@ -124,6 +126,7 @@ function run() {
   const m2 = createMatchState({ matchId: 'tie', stage: 'Final', teamA: tA, teamB: tB, formatOvers: 2 });
   resolveMatchToss(m2, 'HEADS');
   applyTossDecision(m2, 'BAT');
+  autoLockRemainingXIs(m2);
   const bf = m2.battingCode === 'RCB' ? tA : tB;
   const bw = m2.bowlingCode === 'CSK' ? tB : tA;
   applyOpeningPair(m2, bf.squad[0].id, bf.squad[1].id);

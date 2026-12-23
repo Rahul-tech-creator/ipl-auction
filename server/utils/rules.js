@@ -1,11 +1,14 @@
-export const MAX_SQUAD_SIZE = 11;
-export const MAX_OVERSEAS = 4;
+export const MIN_SQUAD_SIZE = 11;
+export const MAX_SQUAD_SIZE = 15;
+export const MAX_OVERSEAS = 6;
+export const MAX_XI_OVERSEAS = 4;
 export const MIN_SLOT_RESERVE = 20;
-export const STARTING_PURSE = 10000;
-export const MAX_BAT = 5;
-export const MAX_BOWL = 5;
-export const MAX_ALL = 4;
+export const STARTING_PURSE = 12500;
+export const MAX_BAT = 7;
+export const MAX_BOWL = 7;
+export const MAX_ALL = 5;
 export const MIN_BOWLING_OPTIONS = 3;
+export const MIN_BOWLING_OPTIONS_FULL = 4;
 
 export function formatLakhs(lakhs) {
   const n = Math.round(Number(lakhs || 0));
@@ -41,7 +44,10 @@ export function getTeamStats(team) {
 
   return {
     total: squad.length,
+    remainingMandatory: Math.max(0, MIN_SQUAD_SIZE - squad.length),
     remainingSlots: Math.max(0, MAX_SQUAD_SIZE - squad.length),
+    subsCount: Math.max(0, squad.length - MIN_SQUAD_SIZE),
+    qualified: squad.length >= MIN_SQUAD_SIZE,
     batCount,
     bowlCount,
     allCount,
@@ -53,38 +59,121 @@ export function getTeamStats(team) {
 
 export function checkDisqualification(team, { finalized = false } = {}) {
   const stats = getTeamStats(team);
-  if (stats.total >= MAX_SQUAD_SIZE) {
+  if (stats.total >= MIN_SQUAD_SIZE) {
     return { disqualified: false, reason: '' };
   }
-  const minNeeded = stats.remainingSlots * MIN_SLOT_RESERVE;
+  const minNeeded = stats.remainingMandatory * MIN_SLOT_RESERVE;
   if (Math.round(team.purse) < minNeeded) {
     return {
       disqualified: true,
-      reason: `Disqualified: Insufficient funds (${formatLakhs(team.purse)}) for ${stats.remainingSlots} remaining slot(s)`
+      reason: `Disqualified: Insufficient funds (${formatLakhs(team.purse)}) for ${stats.remainingMandatory} mandatory slot(s)`
     };
   }
-  if (finalized && stats.total < MAX_SQUAD_SIZE) {
+  if (finalized && stats.total < MIN_SQUAD_SIZE) {
     return {
       disqualified: true,
-      reason: `Disqualified: Only ${stats.total}/${MAX_SQUAD_SIZE} players drafted`
+      reason: `Disqualified: Only ${stats.total}/${MIN_SQUAD_SIZE} players drafted`
     };
   }
   return { disqualified: false, reason: '' };
 }
 
+export function validatePlayingXI(squad, selectedIds) {
+  const list = Array.isArray(selectedIds) ? selectedIds : [];
+  if (list.length !== MIN_SQUAD_SIZE) {
+    return { valid: false, reason: `Select exactly ${MIN_SQUAD_SIZE} players (currently ${list.length})` };
+  }
+  const unique = new Set(list);
+  if (unique.size !== MIN_SQUAD_SIZE) {
+    return { valid: false, reason: 'Duplicate players selected in Playing XI' };
+  }
+  const byId = new Map((squad || []).map((p) => [p.id || p.name, p]));
+  let osCount = 0;
+  let wkCount = 0;
+  for (const id of list) {
+    const p = byId.get(id);
+    if (!p) return { valid: false, reason: 'Invalid player in Playing XI' };
+    if (p.isOverseas) osCount += 1;
+    if (p.role === 'WK') wkCount += 1;
+  }
+  if (osCount > MAX_XI_OVERSEAS) {
+    return { valid: false, reason: `Max ${MAX_XI_OVERSEAS} Overseas allowed in Playing XI (selected ${osCount})` };
+  }
+  if (wkCount < 1) {
+    return { valid: false, reason: 'Playing XI must include at least 1 Wicketkeeper (WK)' };
+  }
+  return { valid: true, osCount, wkCount };
+}
+
+export function autoPickBestXI(squad) {
+  const sorted = [...(squad || [])].sort((a, b) => (b.rating || 75) - (a.rating || 75));
+  if (sorted.length <= MIN_SQUAD_SIZE) {
+    const ids = sorted.map((p) => p.id || p.name);
+    return { xiIds: ids, impactSubId: null };
+  }
+
+  const chosen = [];
+  const chosenSet = new Set();
+  let osCount = 0;
+
+  const canAdd = (p) => {
+    const id = p.id || p.name;
+    if (chosenSet.has(id) || chosen.length >= MIN_SQUAD_SIZE) return false;
+    if (p.isOverseas && osCount >= MAX_XI_OVERSEAS) return false;
+    return true;
+  };
+
+  const add = (p) => {
+    const id = p.id || p.name;
+    chosen.push(p);
+    chosenSet.add(id);
+    if (p.isOverseas) osCount += 1;
+  };
+
+  const wk = sorted.find((p) => p.role === 'WK' && canAdd(p));
+  if (wk) add(wk);
+
+  for (const p of sorted) {
+    if (chosen.length >= MIN_SQUAD_SIZE) break;
+    if (canAdd(p)) add(p);
+  }
+
+  for (const p of sorted) {
+    if (chosen.length >= MIN_SQUAD_SIZE) break;
+    const id = p.id || p.name;
+    if (!chosenSet.has(id)) {
+      chosen.push(p);
+      chosenSet.add(id);
+    }
+  }
+
+  const remaining = sorted.filter((p) => !chosenSet.has(p.id || p.name));
+  return {
+    xiIds: chosen.map((p) => p.id || p.name),
+    impactSubId: remaining[0] ? remaining[0].id || remaining[0].name : null
+  };
+}
+
 export function analyzeTeam(team) {
-  const squad = team.squad || [];
+  const fullSquad = team.squad || [];
+  const bestPick = fullSquad.length > MIN_SQUAD_SIZE ? autoPickBestXI(fullSquad) : null;
+  const xiSet = bestPick ? new Set(bestPick.xiIds) : null;
+  const xiSquad = xiSet ? fullSquad.filter((p) => xiSet.has(p.id || p.name)) : fullSquad;
+  const benchCount = Math.max(0, fullSquad.length - xiSquad.length);
+
   const stats = getTeamStats(team);
+  const xiStats = getTeamStats({ squad: xiSquad });
   const dq = team.disqualified
     ? { disqualified: true, reason: team.disqualifiedReason || 'Disqualified' }
     : checkDisqualification(team);
 
-  if (squad.length === 0) {
+  if (xiSquad.length === 0) {
     return {
       battingPower: 0,
       bowlingAttack: 0,
       allRounderDepth: 0,
       squadBalance: 0,
+      benchDepthBonus: 0,
       overallPower: 0,
       tier: dq.disqualified ? 'Disqualified' : 'Weak Link',
       strengths: [],
@@ -94,11 +183,11 @@ export function analyzeTeam(team) {
     };
   }
 
-  const batters = squad.filter(
+  const batters = xiSquad.filter(
     (p) => p.role === 'BAT' || p.role === 'WK' || (p.role === 'ALL' && (p.rating || 0) >= 70)
   );
-  const allRounders = squad.filter((p) => p.role === 'ALL');
-  const bowlingPool = squad.filter((p) => p.role === 'BOWL' || p.role === 'ALL');
+  const allRounders = xiSquad.filter((p) => p.role === 'ALL');
+  const bowlingPool = xiSquad.filter((p) => p.role === 'BOWL' || p.role === 'ALL');
 
   const avgBatRating = batters.length
     ? batters.reduce((s, p) => s + (p.rating || 78), 0) / batters.length
@@ -136,24 +225,28 @@ export function analyzeTeam(team) {
   );
 
   let balanceScore = 50;
-  if (stats.wkCount >= 1) balanceScore += 18;
-  if (stats.bowlingOptions >= 5) balanceScore += 14;
-  else if (stats.bowlingOptions >= 3) balanceScore += 8;
-  if (stats.batCount >= 3 && stats.batCount <= 5) balanceScore += 10;
-  if (stats.overseasCount === 4) balanceScore += 6;
-  else if (stats.overseasCount >= 3) balanceScore += 4;
-  if (stats.total === MAX_SQUAD_SIZE) balanceScore += 8;
-  if (stats.wkCount === 0) balanceScore -= 20;
+  if (xiStats.wkCount >= 1) balanceScore += 18;
+  if (xiStats.bowlingOptions >= 5) balanceScore += 14;
+  else if (xiStats.bowlingOptions >= 3) balanceScore += 8;
+  if (xiStats.batCount >= 3 && xiStats.batCount <= 5) balanceScore += 10;
+  if (xiStats.overseasCount === 4) balanceScore += 6;
+  else if (xiStats.overseasCount >= 3) balanceScore += 4;
+  if (stats.total >= MIN_SQUAD_SIZE) balanceScore += 8;
+  if (xiStats.wkCount === 0) balanceScore -= 20;
   const squadBalance = Math.min(99, Math.max(20, balanceScore));
 
-  const overallPower = Math.round(
-    (battingPower * 0.32 + bowlingAttack * 0.32 + allRounderDepth * 0.16 + squadBalance * 0.2) * 10
-  ) / 10;
+  const benchDepthBonus = Math.min(2.0, benchCount * 0.5);
+  const overallPower = Math.min(
+    99,
+    Math.round(
+      (battingPower * 0.32 + bowlingAttack * 0.32 + allRounderDepth * 0.16 + squadBalance * 0.2 + benchDepthBonus) * 10
+    ) / 10
+  );
 
   const strengths = [];
   const weaknesses = [];
 
-  if (battingPower >= 84) strengths.push('Explosive batting unit with strong strike-rate balance');
+  if (battingPower >= 84) strengths.push('Explosive Playing XI batting unit with strong strike-rate balance');
   else if (battingPower >= 76) strengths.push('Reliable top- and middle-order run scorers');
   else weaknesses.push('Slightly thin batting firepower compared to top rivals');
 
@@ -161,11 +254,12 @@ export function analyzeTeam(team) {
   else if (avgEcon <= 8.1 && econEntries.length > 0) strengths.push(`Economical bowling unit (${avgEcon.toFixed(2)} avg econ)`);
   else if (bowlingAttack < 74) weaknesses.push('Bowling attack may leak runs in the death overs');
 
-  if (allRounders.length >= 2) strengths.push(`Great flexibility with ${allRounders.length} all-rounders`);
+  if (benchCount >= 2) strengths.push(`Strong bench depth (${benchCount} Impact Sub options)`);
+  else if (allRounders.length >= 2) strengths.push(`Great flexibility with ${allRounders.length} all-rounders`);
   else if (allRounders.length === 0) weaknesses.push('No specialist all-rounders limits XI combinations');
 
-  if (stats.wkCount === 0) weaknesses.push('Missing a specialist wicketkeeper');
-  if (stats.bowlingOptions < 4) weaknesses.push('Limited bowling depth (fewer than 4 BOWL/ALL)');
+  if (xiStats.wkCount === 0) weaknesses.push('Missing a specialist wicketkeeper');
+  if (xiStats.bowlingOptions < 4) weaknesses.push('Limited bowling depth (fewer than 4 BOWL/ALL)');
   if (strengths.length === 0) strengths.push('Balanced value picks across the squad');
   if (weaknesses.length === 0) weaknesses.push('Minor bench depth gap if injuries strike');
 
@@ -180,6 +274,7 @@ export function analyzeTeam(team) {
     bowlingAttack,
     allRounderDepth,
     squadBalance,
+    benchDepthBonus,
     overallPower,
     tier,
     strengths: strengths.slice(0, 2),
@@ -266,15 +361,15 @@ export function validateBid({ team, player, bidAmount, currentBid, highestBidder
   const stats = getTeamStats(team);
 
   if (stats.total >= MAX_SQUAD_SIZE) {
-    return { valid: false, reason: `Squad is full (${MAX_SQUAD_SIZE}/${MAX_SQUAD_SIZE})` };
+    return { valid: false, reason: `SQUAD FULL (${MAX_SQUAD_SIZE}/${MAX_SQUAD_SIZE})` };
   }
 
   if (player.isOverseas && stats.overseasCount >= MAX_OVERSEAS) {
     return { valid: false, reason: `Overseas limit reached (${stats.overseasCount}/${MAX_OVERSEAS})` };
   }
 
-  if (stats.remainingSlots === 1 && stats.wkCount === 0 && player.role !== 'WK') {
-    return { valid: false, reason: 'Mandatory WK required for final slot' };
+  if (stats.total === MIN_SQUAD_SIZE - 1 && stats.wkCount === 0 && player.role !== 'WK') {
+    return { valid: false, reason: 'Mandatory WK required before completing Playing XI (slot 11)' };
   }
 
   if (player.role === 'BAT' && stats.batCount >= MAX_BAT) {
@@ -287,11 +382,11 @@ export function validateBid({ team, player, bidAmount, currentBid, highestBidder
     return { valid: false, reason: `Max all-rounders reached (${stats.allCount}/${MAX_ALL})` };
   }
 
-  const slotsLeftAfter = Math.max(0, stats.remainingSlots - 1);
+  const mandatoryLeftAfter = Math.max(0, MIN_SQUAD_SIZE - (stats.total + 1));
   const addedBowling = player.role === 'BOWL' || player.role === 'ALL' ? 1 : 0;
-  const neededBowlingAfter = Math.max(0, MIN_BOWLING_OPTIONS - (stats.bowlingOptions + addedBowling));
-  if (neededBowlingAfter > slotsLeftAfter) {
-    return { valid: false, reason: `Need ${neededBowlingAfter} BOWL/ALL in remaining ${slotsLeftAfter} slot(s)` };
+  const neededBowlingForXI = Math.max(0, MIN_BOWLING_OPTIONS - (stats.bowlingOptions + addedBowling));
+  if (mandatoryLeftAfter >= 0 && neededBowlingForXI > mandatoryLeftAfter && stats.total < MIN_SQUAD_SIZE) {
+    return { valid: false, reason: `Need ${neededBowlingForXI} BOWL/ALL in remaining ${mandatoryLeftAfter} mandatory slot(s)` };
   }
 
   const purse = Math.round(team.purse);
@@ -299,12 +394,12 @@ export function validateBid({ team, player, bidAmount, currentBid, highestBidder
     return { valid: false, reason: `Insufficient purse (${formatLakhs(purse)} left)` };
   }
 
-  const minReserveRequired = slotsLeftAfter * MIN_SLOT_RESERVE;
+  const minReserveRequired = mandatoryLeftAfter * MIN_SLOT_RESERVE;
   const purseAfter = purse - amount;
   if (purseAfter < minReserveRequired) {
     return {
       valid: false,
-      reason: `Insufficient purse for remaining slots (must keep ${formatLakhs(minReserveRequired)} for ${slotsLeftAfter} slot${slotsLeftAfter === 1 ? '' : 's'})`
+      reason: `Insufficient purse for mandatory XI slots (must keep ${formatLakhs(minReserveRequired)} for ${mandatoryLeftAfter} slot${mandatoryLeftAfter === 1 ? '' : 's'})`
     };
   }
 

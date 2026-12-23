@@ -32,7 +32,7 @@ const teamSchema = new mongoose.Schema(
     shortName: String,
     ownerId: String,
     ownerName: String,
-    purse: { type: Number, default: 10000 },
+    purse: { type: Number, default: 12500 },
     totalSpent: { type: Number, default: 0 },
     overseasCount: { type: Number, default: 0 },
     squadStrength: { type: Number, default: 0 },

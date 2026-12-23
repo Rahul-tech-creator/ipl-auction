@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Trophy, Clock, ArrowLeft, Flame, Eye, Volume2, VolumeX, Shield } from 'lucide-react';
+import { Trophy, Clock, ArrowLeft, Flame, Eye, Volume2, VolumeX, Shield, ArrowLeftRight } from 'lucide-react';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { VoiceChatBar } from '../components/VoiceChatBar';
 import { ChatPanel } from '../components/ChatPanel';
 import { CricketStadium } from '../components/CricketStadium';
 import { PitchMapSelector } from '../components/PitchMapSelector';
 import { TimingBar } from '../components/TimingBar';
+import { PlayingXIPicker } from '../components/PlayingXIPicker';
 import { playBatHitSound, playCrowdCheerSound, playWicketSound } from '../lib/sounds';
 
 const BAT_OPTIONS = [
@@ -50,6 +51,9 @@ export function MatchPage({
   onSelectOpeners,
   onSelectBowler,
   onSelectNextBatter,
+  onSelectXI,
+  onAutoPickXI,
+  onUseImpactSub,
   onSetField,
   onPickBall,
   onBackToBracket,
@@ -90,6 +94,17 @@ export function MatchPage({
   const isTossWinner = tossWinnerTeam?.ownerId === clientId || isHost;
   const isSpectator =
     match.teamA.ownerId !== clientId && match.teamB.ownerId !== clientId;
+  const myMatchTeam =
+    match.teamA.ownerId === clientId ? match.teamA : match.teamB.ownerId === clientId ? match.teamB : null;
+  const canUseImpactSub = Boolean(
+    myMatchTeam &&
+      myMatchTeam.impactSubId &&
+      !myMatchTeam.impactSubUsed &&
+      match.phase !== 'TOSS' &&
+      match.phase !== 'TOSS_DECISION' &&
+      match.phase !== 'XI_PICK' &&
+      match.phase !== 'COMPLETED'
+  );
 
   const availableBatters = (batTeam?.squad || []).filter(
     (p) => !match.outBatterIds?.includes(p.id) && p.id !== match.nonStriker?.id
@@ -141,6 +156,16 @@ export function MatchPage({
           )}
         </div>
         <div className="flex items-center gap-2">
+          {canUseImpactSub && (
+            <button
+              type="button"
+              onClick={() => onUseImpactSub(myMatchTeam.squad[myMatchTeam.squad.length - 1]?.id)}
+              className="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 text-xs font-black flex items-center gap-1.5 transition"
+              title="Swap in your designated Impact Sub"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" /> Impact Sub
+            </button>
+          )}
           <VoiceChatBar voice={voice} compact />
           <button
             type="button"
@@ -161,6 +186,24 @@ export function MatchPage({
         </div>
       </div>
 
+      {match.phase === 'XI_PICK' ? (
+        <div className="max-w-5xl mx-auto">
+          {myMatchTeam ? (
+            <PlayingXIPicker
+              team={myMatchTeam}
+              pitch={match.pitch}
+              xiTimer={match.xiTimer ?? 30}
+              onLockXI={(payload) => onSelectXI({ teamCode: myMatchTeam.code, ...payload })}
+              onAutoPick={() => onAutoPickXI(myMatchTeam.code)}
+            />
+          ) : (
+            <div className="glass-card rounded-3xl p-10 text-center">
+              <h2 className="text-xl font-black text-white">Captains are selecting Playing XIs & Impact Subs...</h2>
+              <p className="text-xs text-zinc-400 mt-1">Pitch: {match.pitch} • {match.xiTimer ?? 30}s left</p>
+            </div>
+          )}
+        </div>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-8 flex flex-col gap-4">
           {match.phase !== 'TOSS' && match.phase !== 'TOSS_DECISION' && (
@@ -252,6 +295,13 @@ export function MatchPage({
                   </span>
                 ))}
               </div>
+            </div>
+          )}
+
+          {match.lastImpactSub && (
+            <div className="rounded-2xl px-5 py-2 border border-amber-400/60 bg-amber-500/15 text-amber-300 text-center text-xs font-black tracking-wider">
+              <ArrowLeftRight className="w-3.5 h-3.5 inline mr-1.5" />
+              IMPACT SUB: {match.lastImpactSub.teamCode} brings in {match.lastImpactSub.inName} for {match.lastImpactSub.outName}!
             </div>
           )}
 
@@ -583,6 +633,7 @@ export function MatchPage({
           />
         </div>
       </div>
+      )}
     </div>
   );
 }
