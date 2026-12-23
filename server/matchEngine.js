@@ -3,6 +3,8 @@ import { validatePlayingXI, autoPickBestXI } from './utils/rules.js';
 
 export const PITCHES = ['Batting Paradise', 'Pace Bounce', 'Spin Track'];
 export const BAT_INTENTS = ['DEFEND', 'ROTATE', 'ATTACK', 'POWER_HIT'];
+export const SHOT_STYLES = ['PUSH', 'STROKE', 'LOFT'];
+export const FOOTWORK_TYPES = ['FRONT', 'BACK', 'SPECIAL', 'LEAVE'];
 export const SHOT_DIRECTIONS = [
   'STRAIGHT',
   'LONG_OFF',
@@ -84,11 +86,27 @@ const MATCHUP_BASE = {
   POWER_HIT: [10, 8, 6, 20, 30, 26]
 };
 
+export function angleToDirection(angleDeg) {
+  const norm = ((Number(angleDeg) % 360) + 360) % 360;
+  if (norm >= 337.5 || norm < 22.5) return 'COVER';
+  if (norm < 67.5) return 'LONG_OFF';
+  if (norm < 112.5) return 'STRAIGHT';
+  if (norm < 157.5) return 'MID_WICKET';
+  if (norm < 202.5) return 'SQUARE_LEG';
+  if (norm < 247.5) return 'FINE_LEG';
+  if (norm < 292.5) return 'BEHIND';
+  return 'POINT';
+}
+
 export function resolveBallOutcome({
   batter,
   bowler,
   intent = 'ROTATE',
+  shotStyle = null,
+  footwork = 'FRONT',
+  batterShift = 0,
   direction = 'STRAIGHT',
+  shotAngle = null,
   timing = 'GOOD',
   line = 'OFF',
   length = 'GOOD_LENGTH',
@@ -101,8 +119,29 @@ export function resolveBallOutcome({
   randomRoll = null,
   extrasRoll = null
 }) {
-  const safeIntent = BAT_INTENTS.includes(intent) ? intent : 'ROTATE';
-  const safeDir = SHOT_DIRECTIONS.includes(direction) ? direction : 'STRAIGHT';
+  const safeStyle = SHOT_STYLES.includes(shotStyle) ? shotStyle : null;
+  const safeFootwork = FOOTWORK_TYPES.includes(footwork) ? footwork : 'FRONT';
+  const safeShift = Math.max(-1, Math.min(1, Number(batterShift) || 0));
+  const derivedIntent = safeFootwork === 'LEAVE'
+    ? 'DEFEND'
+    : safeFootwork === 'SPECIAL'
+      ? 'POWER_HIT'
+      : safeStyle === 'PUSH'
+        ? 'ROTATE'
+        : safeStyle === 'LOFT'
+          ? 'POWER_HIT'
+          : safeStyle === 'STROKE'
+            ? 'ATTACK'
+            : intent;
+  const safeIntent = BAT_INTENTS.includes(derivedIntent) ? derivedIntent : 'ROTATE';
+  const safeDir = shotAngle !== null && Number.isFinite(Number(shotAngle))
+    ? angleToDirection(shotAngle)
+    : SHOT_DIRECTIONS.includes(direction)
+      ? direction
+      : 'STRAIGHT';
+  const finalAngle = shotAngle !== null && Number.isFinite(Number(shotAngle))
+    ? ((Number(shotAngle) % 360) + 360) % 360
+    : DIRECTION_ANGLES[safeDir];
   const safeTiming = TIMING_GRADES.includes(timing) ? timing : 'GOOD';
   const safeLine = PITCH_LINES.includes(line) ? line : 'OFF';
   const safeLength = PITCH_LENGTHS.includes(length) ? length : 'GOOD_LENGTH';
@@ -115,7 +154,7 @@ export function resolveBallOutcome({
   const eRoll = extrasRoll !== null ? extrasRoll : Math.random();
 
   if (!isFreeHit && (safeLine === 'WIDE_OFF' || safeLine === 'WIDE_LEG')) {
-    const wideChance = safeIntent === 'DEFEND' || safeIntent === 'ROTATE' ? 0.55 : 0.3;
+    const wideChance = safeFootwork === 'LEAVE' || safeIntent === 'DEFEND' || safeIntent === 'ROTATE' ? 0.62 : 0.3;
     if (eRoll < wideChance) {
       return {
         outcome: 'WD',
@@ -126,9 +165,12 @@ export function resolveBallOutcome({
         dismissalType: null,
         countsAsBall: false,
         direction: safeDir,
-        angle: DIRECTION_ANGLES[safeDir],
+        angle: finalAngle,
         distance: 0.45,
         intent: safeIntent,
+        shotStyle: safeStyle,
+        footwork: safeFootwork,
+        batterShift: safeShift,
         timing: safeTiming,
         line: safeLine,
         length: safeLength,
@@ -150,15 +192,69 @@ export function resolveBallOutcome({
       countsAsBall: false,
       triggersFreeHit: true,
       direction: safeDir,
-      angle: DIRECTION_ANGLES[safeDir],
+      angle: finalAngle,
       distance: 0.3,
       intent: safeIntent,
+      shotStyle: safeStyle,
+      footwork: safeFootwork,
+      batterShift: safeShift,
       timing: safeTiming,
       line: safeLine,
       length: safeLength,
       delivery: safeDelivery,
       fieldPreset: presetKey,
       commentary: `NO BALL! ${bowlerName} oversteps the crease! +1 run & FREE HIT next ball!`
+    };
+  }
+
+  if (safeFootwork === 'LEAVE') {
+    const safeLeave = safeLine === 'WIDE_OFF' || safeLine === 'WIDE_LEG' || safeLine === 'OFF';
+    const bowledChance = safeLeave ? 0 : 0.35;
+    if (!isFreeHit && (randomRoll !== null ? randomRoll : Math.random()) < bowledChance) {
+      return {
+        outcome: 'W',
+        runs: 0,
+        isExtra: false,
+        extraType: null,
+        isWicket: true,
+        dismissalType: safeLength === 'FULL' ? 'LBW' : 'BOWLED',
+        countsAsBall: true,
+        direction: safeDir,
+        angle: finalAngle,
+        distance: 0.08,
+        intent: safeIntent,
+        shotStyle: safeStyle,
+        footwork: safeFootwork,
+        batterShift: safeShift,
+        timing: safeTiming,
+        line: safeLine,
+        length: safeLength,
+        delivery: safeDelivery,
+        fieldPreset: presetKey,
+        commentary: `${safeLength === 'FULL' ? 'LBW' : 'BOWLED'}!! ${batterName} shoulders arms and pays the price off ${bowlerName}!`
+      };
+    }
+    return {
+      outcome: 0,
+      runs: 0,
+      isExtra: false,
+      extraType: null,
+      isWicket: false,
+      dismissalType: null,
+      countsAsBall: true,
+      direction: safeDir,
+      angle: finalAngle,
+      distance: 0.14,
+      intent: safeIntent,
+      shotStyle: safeStyle,
+      footwork: safeFootwork,
+      batterShift: safeShift,
+      timing: safeTiming,
+      line: safeLine,
+      length: safeLength,
+      delivery: safeDelivery,
+      fieldPreset: presetKey,
+      commentary: `${batterName} leaves it alone cleanly outside the stumps. Dot ball.`
     };
   }
 
@@ -216,6 +312,27 @@ export function resolveBallOutcome({
   }
 
   if (safeLength === 'YORKER' && safeIntent === 'POWER_HIT') w[5] += 8;
+  if (safeLength === 'SHORT' && safeFootwork === 'BACK') {
+    w[3] += 7;
+    w[4] += 5;
+    w[5] = Math.max(1, w[5] - 5);
+  } else if (safeLength === 'SHORT' && safeFootwork === 'FRONT') {
+    w[5] += 8;
+    w[3] = Math.max(1, w[3] - 4);
+  }
+  if ((safeLength === 'FULL' || safeLength === 'YORKER') && safeFootwork === 'FRONT') {
+    w[3] += 6;
+    w[5] = Math.max(1, w[5] - 4);
+  } else if (safeLength === 'YORKER' && safeFootwork === 'BACK') {
+    w[5] += 9;
+  }
+  if (safeShift > 0.3 && (safeLine === 'LEG' || safeLine === 'WIDE_LEG')) {
+    w[3] += 6;
+    w[4] += 4;
+  } else if (safeShift < -0.3 && (safeLine === 'OFF' || safeLine === 'WIDE_OFF')) {
+    w[3] += 6;
+    w[4] += 4;
+  }
   if (safeLength === 'SHORT' && safeDir === 'BEHIND') w[4] += 5;
   if (isDeathOvers) {
     w[4] += 4;
@@ -293,9 +410,12 @@ export function resolveBallOutcome({
     dismissalType,
     countsAsBall: true,
     direction: safeDir,
-    angle: DIRECTION_ANGLES[safeDir],
+    angle: finalAngle,
     distance,
     intent: safeIntent,
+    shotStyle: safeStyle,
+    footwork: safeFootwork,
+    batterShift: safeShift,
     timing: safeTiming,
     line: safeLine,
     length: safeLength,
@@ -361,6 +481,7 @@ export function createMatchState({ matchId, stage, teamA, teamB, formatOvers = 5
     partnershipRuns: 0,
     partnershipBalls: 0,
     batterStats: {},
+    bowlerStats: {},
     strikerId: null,
     nonStrikerId: null,
     outBatterIds: [],
@@ -368,6 +489,10 @@ export function createMatchState({ matchId, stage, teamA, teamB, formatOvers = 5
     lastBowlerId: null,
     pendingIntent: null,
     pendingDirection: null,
+    pendingShotAngle: null,
+    pendingShotStyle: null,
+    pendingFootwork: null,
+    pendingBatterShift: 0,
     pendingTiming: null,
     pendingDelivery: null,
     pendingLine: null,
@@ -599,7 +724,11 @@ export function finishCurrentDelivery(match, { randomRoll = null, extrasRoll = n
     batter,
     bowler,
     intent: match.pendingIntent || 'ROTATE',
+    shotStyle: match.pendingShotStyle || null,
+    footwork: match.pendingFootwork || 'FRONT',
+    batterShift: match.pendingBatterShift || 0,
     direction: match.pendingDirection || 'STRAIGHT',
+    shotAngle: match.pendingShotAngle,
     timing: match.pendingTiming || 'GOOD',
     line: match.pendingLine || 'OFF',
     length: match.pendingLength || 'GOOD_LENGTH',
@@ -615,10 +744,21 @@ export function finishCurrentDelivery(match, { randomRoll = null, extrasRoll = n
 
   match.pendingIntent = null;
   match.pendingDirection = null;
+  match.pendingShotAngle = null;
+  match.pendingShotStyle = null;
+  match.pendingFootwork = null;
+  match.pendingBatterShift = 0;
   match.pendingTiming = null;
   match.pendingDelivery = null;
   match.pendingLine = null;
   match.pendingLength = null;
+
+  if (!match.bowlerStats) match.bowlerStats = {};
+  const bwStat = match.bowlerStats[match.bowlerId] || { runs: 0, wickets: 0, balls: 0 };
+  bwStat.runs += ballResult.runs;
+  if (ballResult.countsAsBall) bwStat.balls += 1;
+  if (ballResult.isWicket) bwStat.wickets += 1;
+  match.bowlerStats[match.bowlerId] = bwStat;
 
   match.runs += ballResult.runs;
   match.partnershipRuns += ballResult.runs;
@@ -792,6 +932,7 @@ export function serializeMatch(match) {
     if (!p) return null;
     const id = p.id || p.name;
     const bs = match.batterStats?.[id] || { runs: 0, balls: 0 };
+    const bw = match.bowlerStats?.[id] || { runs: 0, wickets: 0, balls: 0 };
     return {
       id,
       name: p.name,
@@ -801,7 +942,10 @@ export function serializeMatch(match) {
       imageUrl: p.imageUrl || '',
       isGoat: Boolean(p.isGoat),
       matchRuns: bs.runs,
-      matchBalls: bs.balls
+      matchBalls: bs.balls,
+      bowlRuns: bw.runs,
+      bowlWickets: bw.wickets,
+      bowlOvers: `${Math.floor(bw.balls / 6)}.${bw.balls % 6}`
     };
   };
 

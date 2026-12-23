@@ -1,33 +1,46 @@
 import { useEffect, useState } from 'react';
-import { Trophy, Clock, ArrowLeft, Flame, Eye, Volume2, VolumeX, Shield, ArrowLeftRight } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowLeftRight,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Eye,
+  MessageSquare,
+  RotateCcw,
+  Trophy,
+  Volume2,
+  VolumeX,
+  X
+} from 'lucide-react';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { VoiceChatBar } from '../components/VoiceChatBar';
 import { ChatPanel } from '../components/ChatPanel';
-import { CricketStadium } from '../components/CricketStadium';
-import { PitchMapSelector } from '../components/PitchMapSelector';
-import { TimingBar } from '../components/TimingBar';
 import { PlayingXIPicker } from '../components/PlayingXIPicker';
+import { BroadcastStadiumCanvas } from '../components/BroadcastStadiumCanvas';
+import { AimWheel } from '../components/AimWheel';
+import { FieldMinimap } from '../components/FieldMinimap';
+import { TimingBar } from '../components/TimingBar';
 import { playBatHitSound, playCrowdCheerSound, playWicketSound } from '../lib/sounds';
 
-const BAT_OPTIONS = [
-  { id: 'DEFEND', label: 'Defend', desc: 'Safe block' },
-  { id: 'ROTATE', label: 'Push / Rotate', desc: 'Gap singles' },
-  { id: 'ATTACK', label: 'Loft / Drive', desc: 'Boundaries' },
-  { id: 'POWER_HIT', label: 'Slog / Power', desc: 'Max 6s!' }
+const SHOT_STYLES = [
+  { id: 'PUSH', label: 'PUSH' },
+  { id: 'STROKE', label: 'STROKE' },
+  { id: 'LOFT', label: 'LOFT' }
 ];
 
 const BOWL_OPTIONS = [
-  { id: 'FAST_SEAM', label: 'Fast / Seam' },
-  { id: 'OUTSWINGER', label: 'Outswinger' },
-  { id: 'INSWINGER', label: 'Inswinger' },
-  { id: 'SLOWER', label: 'Slower / Cutter' },
-  { id: 'SPIN', label: 'Spin / Googly' }
+  { id: 'FAST_SEAM', label: 'Fast' },
+  { id: 'OUTSWINGER', label: 'Outswing' },
+  { id: 'INSWINGER', label: 'Inswing' },
+  { id: 'SLOWER', label: 'Slower' },
+  { id: 'SPIN', label: 'Spin' }
 ];
 
 const FIELD_OPTIONS = [
-  { id: 'ATTACKING', label: 'Attacking' },
+  { id: 'ATTACKING', label: 'Attack' },
   { id: 'BALANCED', label: 'Balanced' },
-  { id: 'DEATH_GUARD', label: 'Death Guard' },
+  { id: 'DEATH_GUARD', label: 'Death' },
   { id: 'OFF_TRAP', label: 'Off Trap' },
   { id: 'LEG_TRAP', label: 'Leg Trap' }
 ];
@@ -65,35 +78,65 @@ export function MatchPage({
 
   const [opener1, setOpener1] = useState('');
   const [opener2, setOpener2] = useState('');
-  const [shotDirection, setShotDirection] = useState('STRAIGHT');
-  const [shotIntent, setShotIntent] = useState('ROTATE');
+  const [shotAngle, setShotAngle] = useState(90);
+  const [shotStyle, setShotStyle] = useState('STROKE');
+  const [footwork, setFootwork] = useState('FRONT');
+  const [batterShift, setBatterShift] = useState(0);
   const [pitchLine, setPitchLine] = useState('OFF');
   const [pitchLength, setPitchLength] = useState('GOOD_LENGTH');
   const [delivery, setDelivery] = useState('FAST_SEAM');
+  const [replayKey, setReplayKey] = useState(0);
+  const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
+  const [voiceDrawerOpen, setVoiceDrawerOpen] = useState(false);
 
   useEffect(() => {
     const b = match?.lastBall;
-    if (!b || !soundEnabled) return;
-    if (b.isWicket) playWicketSound(soundEnabled);
-    else if (b.outcome === 6 || b.outcome === 4) {
-      playBatHitSound(soundEnabled);
-      playCrowdCheerSound(soundEnabled);
-    } else if (!b.isExtra) {
-      playBatHitSound(soundEnabled);
+    if (!b) return;
+    if (soundEnabled) {
+      if (b.isWicket) playWicketSound(true);
+      else if (b.outcome === 6 || b.outcome === 4) {
+        playBatHitSound(true);
+        playCrowdCheerSound(true);
+      } else if (!b.isExtra) {
+        playBatHitSound(true);
+      }
     }
+    if (b.isWicket) navigator.vibrate?.([80, 40, 120]);
+    else if (b.outcome === 6) navigator.vibrate?.([60, 30, 60]);
+    else if (b.outcome === 4) navigator.vibrate?.(45);
   }, [match?.lastBall?.id]);
+
+  const batTeam = match?.battingCode === match?.teamA?.code ? match?.teamA : match?.teamB;
+  const bowlTeam = match?.bowlingCode === match?.teamA?.code ? match?.teamA : match?.teamB;
+  const isBattingUser = Boolean(batTeam && batTeam.ownerId === clientId);
+  const isBowlingUser = Boolean(bowlTeam && bowlTeam.ownerId === clientId);
+
+  useEffect(() => {
+    if (!match || match.phase !== 'BALL_PICK' || !isBattingUser || match.hasPendingIntent) return;
+    const onKey = (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') {
+        setBatterShift((s) => Math.max(-1, Math.round((s - 0.5) * 10) / 10));
+      } else if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') {
+        setBatterShift((s) => Math.min(1, Math.round((s + 0.5) * 10) / 10));
+      } else if (e.key === '1') {
+        setShotStyle('PUSH');
+      } else if (e.key === '2') {
+        setShotStyle('STROKE');
+      } else if (e.key === '3') {
+        setShotStyle('LOFT');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [match?.phase, isBattingUser, match?.hasPendingIntent]);
 
   if (!match) return null;
 
-  const batTeam = match.battingCode === match.teamA.code ? match.teamA : match.teamB;
-  const bowlTeam = match.bowlingCode === match.teamA.code ? match.teamA : match.teamB;
-  const isBattingUser = batTeam?.ownerId === clientId;
-  const isBowlingUser = bowlTeam?.ownerId === clientId;
   const isCaller = match.teamA.ownerId === clientId || isHost;
   const tossWinnerTeam = match.toss?.winnerCode === match.teamA.code ? match.teamA : match.teamB;
   const isTossWinner = tossWinnerTeam?.ownerId === clientId || isHost;
-  const isSpectator =
-    match.teamA.ownerId !== clientId && match.teamB.ownerId !== clientId;
+  const isSpectator = match.teamA.ownerId !== clientId && match.teamB.ownerId !== clientId;
   const myMatchTeam =
     match.teamA.ownerId === clientId ? match.teamA : match.teamB.ownerId === clientId ? match.teamB : null;
   const canUseImpactSub = Boolean(
@@ -111,20 +154,34 @@ export function MatchPage({
   );
   const availableBowlers = (bowlTeam?.squad || []).filter((p) => p.id !== match.lastBowlerId);
 
-  const last = match.lastBall;
-  const flashBig = last && (last.outcome === 6 || last.outcome === 4 || last.isWicket || last.extraType === 'NO_BALL');
-
   const handleLockShot = (timingGrade) => {
     if (match.hasPendingIntent) return;
+    navigator.vibrate?.(25);
     onPickBall({
-      intent: shotIntent,
-      direction: shotDirection,
+      shotStyle,
+      footwork,
+      batterShift,
+      shotAngle,
       timing: timingGrade
     });
   };
 
+  const handleQuickFootwork = (fw) => {
+    setFootwork(fw);
+    if (fw === 'LEAVE') {
+      onPickBall({
+        shotStyle: 'PUSH',
+        footwork: 'LEAVE',
+        batterShift,
+        shotAngle,
+        timing: 'GOOD'
+      });
+    }
+  };
+
   const handleBowlBall = () => {
     if (match.hasPendingDelivery) return;
+    navigator.vibrate?.(25);
     onPickBall({
       delivery,
       line: pitchLine,
@@ -133,507 +190,466 @@ export function MatchPage({
     });
   };
 
+  if (match.phase === 'XI_PICK') {
+    return (
+      <div className="min-h-[100dvh] px-4 py-6 max-w-5xl mx-auto flex flex-col justify-center">
+        {myMatchTeam ? (
+          <PlayingXIPicker
+            team={myMatchTeam}
+            pitch={match.pitch}
+            xiTimer={match.xiTimer ?? 30}
+            onLockXI={(payload) => onSelectXI({ teamCode: myMatchTeam.code, ...payload })}
+            onAutoPick={() => onAutoPickXI(myMatchTeam.code)}
+          />
+        ) : (
+          <div className="glass-card rounded-3xl p-10 text-center">
+            <h2 className="text-xl font-black text-white">Captains are selecting Playing XIs & Impact Subs...</h2>
+            <p className="text-xs text-zinc-400 mt-1">Pitch: {match.pitch} • {match.xiTimer ?? 30}s left</p>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen px-3 sm:px-5 py-4 max-w-[1440px] mx-auto">
-      <div className="glass-card rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="px-2.5 py-1 rounded-lg bg-red-600/20 border border-red-500/40 text-red-400 text-xs font-black uppercase">
-            {match.isSuperOver ? 'SUPER OVER' : match.stage}
-          </div>
-          <div className="text-xs text-zinc-300 font-semibold">
-            {match.teamA.code} vs {match.teamB.code} • {match.formatOvers} Ov •{' '}
-            <span className="text-amber-400">{match.pitch}</span>
-          </div>
-          {match.isFreeHit && (
-            <span className="px-2 py-0.5 rounded-full bg-amber-500 text-zinc-950 text-[10px] font-black animate-pulse">
-              FREE HIT
-            </span>
-          )}
-          {isSpectator && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[10px] text-zinc-300 font-bold">
-              <Eye className="w-3 h-3" /> Spectator
-            </span>
-          )}
+    <div className="fixed inset-0 h-[100dvh] w-screen overflow-hidden bg-[#09090B] select-none">
+      <BroadcastStadiumCanvas
+        battingCode={match.battingCode || match.teamA.code}
+        bowlingCode={match.bowlingCode || match.teamB.code}
+        fieldPreset={match.fieldPreset}
+        batterShift={batterShift}
+        shotAngle={shotAngle}
+        footwork={footwork}
+        canBowlerPlacePitch={match.phase === 'BALL_PICK' && isBowlingUser && !match.hasPendingDelivery}
+        pitchLine={pitchLine}
+        pitchLength={pitchLength}
+        onSelectPitchSpot={(ln, len) => {
+          setPitchLine(ln);
+          setPitchLength(len);
+        }}
+        lastBall={match.lastBall}
+        replayKey={replayKey}
+        isFreeHit={match.isFreeHit}
+      />
+
+      <div className="absolute top-3 left-3 z-20 flex flex-col items-start gap-2">
+        <FieldMinimap
+          fieldPreset={match.fieldPreset}
+          wagonWheel={match.wagonWheel || []}
+          pitchMap={match.pitchMap || []}
+        />
+        <div className="px-2.5 py-1 rounded-full bg-zinc-950/75 backdrop-blur-md border border-white/10 text-[10px] font-bold text-amber-400">
+          {match.isSuperOver ? 'SUPER OVER' : match.stage} • {match.pitch}
         </div>
-        <div className="flex items-center gap-2">
+        {isSpectator && (
+          <div className="px-2 py-0.5 rounded-full bg-zinc-950/75 border border-white/10 text-[10px] text-zinc-300 font-bold flex items-center gap-1">
+            <Eye className="w-3 h-3" /> Spectator
+          </div>
+        )}
+      </div>
+
+      <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-2">
+        <div className="flex items-center gap-1.5">
+          {match.lastBall && (
+            <button
+              type="button"
+              onClick={() => setReplayKey((k) => k + 1)}
+              className="p-2 rounded-xl bg-zinc-950/75 hover:bg-zinc-900 backdrop-blur-md border border-white/15 text-zinc-200 transition"
+              title="Replay Last Ball"
+              style={{ touchAction: 'manipulation' }}
+            >
+              <RotateCcw className="w-4 h-4 text-amber-400" />
+            </button>
+          )}
           {canUseImpactSub && (
             <button
               type="button"
               onClick={() => onUseImpactSub(myMatchTeam.squad[myMatchTeam.squad.length - 1]?.id)}
-              className="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 text-xs font-black flex items-center gap-1.5 transition"
-              title="Swap in your designated Impact Sub"
+              className="px-2.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-300 text-[11px] font-black flex items-center gap-1"
+              style={{ touchAction: 'manipulation' }}
             >
-              <ArrowLeftRight className="w-3.5 h-3.5" /> Impact Sub
+              <ArrowLeftRight className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Sub</span>
             </button>
           )}
-          <VoiceChatBar voice={voice} compact />
+          <button
+            type="button"
+            onClick={() => setVoiceDrawerOpen((v) => !v)}
+            className="px-2.5 py-2 rounded-xl bg-zinc-950/75 hover:bg-zinc-900 backdrop-blur-md border border-white/15 text-[11px] font-bold text-white"
+            style={{ touchAction: 'manipulation' }}
+          >
+            Mic
+          </button>
+          <button
+            type="button"
+            onClick={() => setChatDrawerOpen((v) => !v)}
+            className="p-2 rounded-xl bg-zinc-950/75 hover:bg-zinc-900 backdrop-blur-md border border-white/15 text-zinc-200"
+            style={{ touchAction: 'manipulation' }}
+          >
+            <MessageSquare className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={onToggleSound}
-            className="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/10 text-zinc-200 transition"
-            title={soundEnabled ? 'Mute sound' : 'Unmute sound'}
+            className="p-2 rounded-xl bg-zinc-950/75 hover:bg-zinc-900 backdrop-blur-md border border-white/15 text-zinc-200"
+            style={{ touchAction: 'manipulation' }}
           >
             {soundEnabled ? <Volume2 className="w-4 h-4 text-amber-400" /> : <VolumeX className="w-4 h-4 text-zinc-500" />}
           </button>
           {isHost && match.phase === 'COMPLETED' && (
             <button
               onClick={onBackToBracket}
-              className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black flex items-center gap-1.5"
+              className="px-3 py-2 rounded-xl bg-amber-500 text-zinc-950 text-xs font-black flex items-center gap-1"
             >
               <ArrowLeft className="w-3.5 h-3.5" /> Bracket
             </button>
           )}
         </div>
+
+        {match.phase === 'BALL_PICK' && isBattingUser && (
+          <div className="w-[210px] sm:w-[250px]">
+            <TimingBar
+              active={!match.hasPendingIntent}
+              disabled={match.hasPendingIntent}
+              onLockTiming={handleLockShot}
+            />
+          </div>
+        )}
       </div>
 
-      {match.phase === 'XI_PICK' ? (
-        <div className="max-w-5xl mx-auto">
-          {myMatchTeam ? (
-            <PlayingXIPicker
-              team={myMatchTeam}
-              pitch={match.pitch}
-              xiTimer={match.xiTimer ?? 30}
-              onLockXI={(payload) => onSelectXI({ teamCode: myMatchTeam.code, ...payload })}
-              onAutoPick={() => onAutoPickXI(myMatchTeam.code)}
-            />
-          ) : (
-            <div className="glass-card rounded-3xl p-10 text-center">
-              <h2 className="text-xl font-black text-white">Captains are selecting Playing XIs & Impact Subs...</h2>
-              <p className="text-xs text-zinc-400 mt-1">Pitch: {match.pitch} • {match.xiTimer ?? 30}s left</p>
-            </div>
-          )}
+      {match.lastImpactSub && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 rounded-full bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-black backdrop-blur-md">
+          IMPACT SUB: {match.lastImpactSub.inName} IN • {match.lastImpactSub.outName} OUT
         </div>
-      ) : (
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-8 flex flex-col gap-4">
-          {match.phase !== 'TOSS' && match.phase !== 'TOSS_DECISION' && (
-            <div className="glass-card rounded-3xl p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="text-[10px] uppercase tracking-widest text-zinc-400 font-bold">
-                    {match.battingCode} Batting • Inn {match.inningsNumber} • P&apos;ship {match.partnershipRuns}({match.partnershipBalls})
-                  </div>
-                  <div className="flex items-baseline gap-3 mt-0.5">
-                    <span className="text-4xl sm:text-5xl font-black text-white tracking-tight">
-                      {match.runs}/{match.wickets}
-                    </span>
-                    <span className="text-base sm:text-lg font-mono font-bold text-amber-400">
-                      ({match.oversText} / {match.formatOvers})
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400 mt-1">
-                    <span>CRR <strong className="text-white">{match.crr}</strong></span>
-                    {match.target !== null && (
-                      <>
-                        <span>Target <strong className="text-amber-400">{match.target}</strong></span>
-                        <span>Need <strong className="text-white">{match.runsNeeded}</strong> in <strong className="text-white">{match.ballsLeft}</strong>b (RRR {match.rrr})</span>
-                      </>
-                    )}
-                  </div>
-                </div>
+      )}
 
-                {match.phase === 'BALL_PICK' && (
-                  <div className={`w-16 h-16 rounded-2xl border-2 flex flex-col items-center justify-center shrink-0 ${
-                    match.ballTimer <= 3 ? 'border-red-500 bg-red-600/20 text-red-400 animate-timerPulse' : 'border-white/15 bg-zinc-950/80 text-white'
-                  }`}>
-                    <Clock className="w-3 h-3 opacity-70" />
-                    <span className="text-2xl font-black font-mono leading-none">{match.ballTimer}</span>
-                  </div>
-                )}
-              </div>
-
-              {(match.striker || match.bowler) && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-4 pt-3 border-t border-white/10">
-                  {match.striker && (
-                    <div className="flex items-center justify-between gap-2 bg-zinc-950/60 border border-amber-500/30 rounded-xl px-2.5 py-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <PlayerAvatar name={match.striker.name} imageUrl={match.striker.imageUrl} role={match.striker.role} size="xs" />
-                        <div className="min-w-0">
-                          <div className="text-[9px] text-amber-400 uppercase font-bold">Strike *</div>
-                          <div className="text-xs font-bold text-white truncate">{match.striker.name}</div>
-                        </div>
-                      </div>
-                      <span className="text-xs font-mono font-bold text-amber-400 shrink-0">
-                        {match.striker.matchRuns}({match.striker.matchBalls})
-                      </span>
-                    </div>
-                  )}
-                  {match.nonStriker && (
-                    <div className="flex items-center justify-between gap-2 bg-zinc-950/60 border border-white/10 rounded-xl px-2.5 py-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <PlayerAvatar name={match.nonStriker.name} imageUrl={match.nonStriker.imageUrl} role={match.nonStriker.role} size="xs" />
-                        <div className="min-w-0">
-                          <div className="text-[9px] text-zinc-500 uppercase font-bold">Non-Striker</div>
-                          <div className="text-xs font-bold text-zinc-200 truncate">{match.nonStriker.name}</div>
-                        </div>
-                      </div>
-                      <span className="text-xs font-mono text-zinc-400 shrink-0">
-                        {match.nonStriker.matchRuns}({match.nonStriker.matchBalls})
-                      </span>
-                    </div>
-                  )}
-                  {match.bowler && (
-                    <div className="flex items-center gap-2 bg-zinc-950/60 border border-red-500/30 rounded-xl px-2.5 py-2">
-                      <PlayerAvatar name={match.bowler.name} imageUrl={match.bowler.imageUrl} role={match.bowler.role} size="xs" />
-                      <div className="min-w-0">
-                        <div className="text-[9px] text-red-400 uppercase font-bold">Bowling</div>
-                        <div className="text-xs font-bold text-white truncate">{match.bowler.name}</div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold mr-1">Over:</span>
-                {(match.currentOverBalls || []).length === 0 && (
-                  <span className="text-[11px] text-zinc-600">New over</span>
-                )}
-                {(match.currentOverBalls || []).map((b, i) => (
-                  <span key={i} className={`min-w-[26px] h-6 px-1 rounded-full flex items-center justify-center text-[11px] ${pillStyle(b)}`}>
-                    {b}
-                  </span>
-                ))}
-              </div>
+      {match.phase === 'BALL_PICK' && isBattingUser && !match.hasPendingIntent && (
+        <>
+          <div className="absolute bottom-[96px] sm:bottom-[86px] left-3 sm:left-5 z-20 flex flex-col items-center gap-2">
+            <div className="flex items-center gap-1.5 bg-zinc-950/70 backdrop-blur-md border border-white/15 rounded-full p-1">
+              <button
+                type="button"
+                onClick={() => setBatterShift((s) => Math.max(-1, Math.round((s - 0.5) * 10) / 10))}
+                className="w-9 h-9 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white flex items-center justify-center"
+                style={{ touchAction: 'manipulation' }}
+                title="Move Batter Left (A)"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-[9px] font-black uppercase text-zinc-400 px-1">Move</span>
+              <button
+                type="button"
+                onClick={() => setBatterShift((s) => Math.min(1, Math.round((s + 0.5) * 10) / 10))}
+                className="w-9 h-9 rounded-full bg-zinc-900 hover:bg-zinc-800 text-white flex items-center justify-center"
+                style={{ touchAction: 'manipulation' }}
+                title="Move Batter Right (D)"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
             </div>
-          )}
-
-          {match.lastImpactSub && (
-            <div className="rounded-2xl px-5 py-2 border border-amber-400/60 bg-amber-500/15 text-amber-300 text-center text-xs font-black tracking-wider">
-              <ArrowLeftRight className="w-3.5 h-3.5 inline mr-1.5" />
-              IMPACT SUB: {match.lastImpactSub.teamCode} brings in {match.lastImpactSub.inName} for {match.lastImpactSub.outName}!
-            </div>
-          )}
-
-          {flashBig && last && (
-            <div className={`rounded-2xl px-5 py-2.5 border text-center font-black tracking-wider text-base ${
-              last.isWicket
-                ? 'bg-red-950/85 border-red-500 text-red-400'
-                : last.outcome === 6 || last.extraType === 'NO_BALL'
-                  ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                  : 'bg-red-600/20 border-red-500 text-white'
-            }`}>
-              <Flame className="w-4 h-4 inline mr-1.5" />
-              {last.isWicket
-                ? `${last.dismissalType || 'WICKET'}!`
-                : last.extraType === 'NO_BALL'
-                  ? 'NO BALL! FREE HIT NEXT!'
-                  : last.outcome === 6
-                    ? 'MASSIVE SIX!'
-                    : 'CRACKING FOUR!'}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-            <div className="xl:col-span-6">
-              <CricketStadium
-                fieldPreset={match.fieldPreset}
-                selectedDirection={shotDirection}
-                onSelectDirection={setShotDirection}
-                canAim={match.phase === 'BALL_PICK' && isBattingUser && !match.hasPendingIntent}
-                lastBall={last}
-                wagonWheel={match.wagonWheel || []}
-                pitchMap={match.pitchMap || []}
-                isFreeHit={match.isFreeHit}
-              />
-            </div>
-
-            <div className="xl:col-span-6 glass-card rounded-3xl p-4 sm:p-5 flex flex-col justify-between">
-              {match.phase === 'TOSS' && (
-                <div className="text-center py-8">
-                  <div className="text-xs font-bold uppercase tracking-widest text-amber-400 mb-2">Coin Toss</div>
-                  <h2 className="text-xl font-black text-white mb-4">
-                    {match.teamA.code} ({match.teamA.ownerName}) calls!
-                  </h2>
-                  {isCaller ? (
-                    <div className="flex items-center justify-center gap-3">
-                      <button onClick={() => onTossCall('HEADS')} className="px-7 py-3 rounded-2xl bg-red-600 hover:bg-red-500 text-white font-black text-sm">HEADS</button>
-                      <button onClick={() => onTossCall('TAILS')} className="px-7 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-sm">TAILS</button>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-zinc-400">Waiting for {match.teamA.ownerName} to call...</p>
-                  )}
-                </div>
-              )}
-
-              {match.phase === 'TOSS_DECISION' && (
-                <div className="text-center py-8">
-                  <div className="text-xs font-bold uppercase tracking-widest text-amber-400 mb-2">
-                    Landed {match.toss.coinResult}!
-                  </div>
-                  <h2 className="text-xl font-black text-white mb-4">
-                    {match.toss.winnerCode} won the toss!
-                  </h2>
-                  {isTossWinner ? (
-                    <div className="flex items-center justify-center gap-3">
-                      <button onClick={() => onTossDecision('BAT')} className="px-7 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-sm">BAT FIRST</button>
-                      <button onClick={() => onTossDecision('BOWL')} className="px-7 py-3 rounded-2xl bg-red-600 hover:bg-red-500 text-white font-black text-sm">BOWL FIRST</button>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-zinc-400">Waiting for {match.toss.winnerCode}...</p>
-                  )}
-                </div>
-              )}
-
-              {match.phase === 'OPENING_PICK' && (
-                <div>
-                  <h2 className="text-base font-black text-white mb-3">
-                    {match.battingCode}: Select Opening Pair
-                  </h2>
-                  {isBattingUser || isHost ? (
-                    <div className="space-y-3">
-                      <select
-                        value={opener1}
-                        onChange={(e) => setOpener1(e.target.value)}
-                        className="w-full bg-zinc-950 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white"
-                      >
-                        <option value="">Select Striker...</option>
-                        {batTeam.squad.map((p) => (
-                          <option key={p.id} value={p.id}>{p.name} ({p.role})</option>
-                        ))}
-                      </select>
-                      <select
-                        value={opener2}
-                        onChange={(e) => setOpener2(e.target.value)}
-                        className="w-full bg-zinc-950 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white"
-                      >
-                        <option value="">Select Non-Striker...</option>
-                        {batTeam.squad.filter((p) => p.id !== opener1).map((p) => (
-                          <option key={p.id} value={p.id}>{p.name} ({p.role})</option>
-                        ))}
-                      </select>
-                      <button
-                        onClick={() => onSelectOpeners(opener1 || batTeam.squad[0].id, opener2 || batTeam.squad[1].id)}
-                        className="w-full py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black"
-                      >
-                        Send Openers to Crease
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-zinc-400">Waiting for {match.battingCode}...</p>
-                  )}
-                </div>
-              )}
-
-              {match.phase === 'BOWLER_PICK' && (
-                <div>
-                  <h2 className="text-base font-black text-white mb-3">
-                    {match.bowlingCode}: Pick Bowler (Over {match.overs + 1})
-                  </h2>
-                  {isBowlingUser || isHost ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1">
-                      {availableBowlers.map((p) => (
-                        <button
-                          key={p.id}
-                          onClick={() => onSelectBowler(p.id)}
-                          className="flex items-center gap-2 p-2.5 rounded-xl bg-zinc-950/70 hover:bg-red-600/20 border border-white/10 hover:border-red-500/40 text-left transition"
-                        >
-                          <PlayerAvatar name={p.name} imageUrl={p.imageUrl} role={p.role} size="xs" />
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-white truncate">{p.name}</div>
-                            <div className="text-[10px] text-zinc-400">{p.role}</div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-zinc-400">Waiting for {match.bowlingCode}...</p>
-                  )}
-                </div>
-              )}
-
-              {match.phase === 'NEXT_BATTER' && (
-                <div>
-                  <h2 className="text-base font-black text-white mb-3">
-                    WICKET! {match.battingCode}: Pick Next Batter
-                  </h2>
-                  {isBattingUser || isHost ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1">
-                      {availableBatters.map((p) => (
-                        <button
-                          key={p.id}
-                          onClick={() => onSelectNextBatter(p.id)}
-                          className="flex items-center gap-2 p-2.5 rounded-xl bg-zinc-950/70 hover:bg-amber-500/20 border border-white/10 hover:border-amber-500/40 text-left transition"
-                        >
-                          <PlayerAvatar name={p.name} imageUrl={p.imageUrl} role={p.role} size="xs" />
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-white truncate">{p.name}</div>
-                            <div className="text-[10px] text-zinc-400">{p.role}</div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-zinc-400">Waiting for {match.battingCode}...</p>
-                  )}
-                </div>
-              )}
-
-              {match.phase === 'BALL_PICK' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
-                    <span className="uppercase tracking-wider text-zinc-400">Blind Tactical Lock</span>
-                    <div className="flex items-center gap-1.5">
-                      <span className={`px-2 py-0.5 rounded-full border ${match.hasPendingIntent ? 'bg-amber-500/20 border-amber-400 text-amber-300' : 'bg-white/5 border-white/10 text-zinc-500'}`}>
-                        BAT {match.hasPendingIntent ? '✓' : '...'}
-                      </span>
-                      <span className={`px-2 py-0.5 rounded-full border ${match.hasPendingDelivery ? 'bg-red-600/20 border-red-400 text-red-300' : 'bg-white/5 border-white/10 text-zinc-500'}`}>
-                        BOWL {match.hasPendingDelivery ? '✓' : '...'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {isBattingUser && (
-                    <div className="space-y-3">
-                      <div className="text-[11px] text-amber-300 font-semibold">
-                        1. Tap direction on the stadium → <strong>{shotDirection.replace('_', ' ')}</strong>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        {BAT_OPTIONS.map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            disabled={match.hasPendingIntent}
-                            onClick={() => setShotIntent(opt.id)}
-                            className={`p-2.5 rounded-xl border text-left transition ${
-                              shotIntent === opt.id
-                                ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                                : 'bg-zinc-950/70 border-white/10 text-zinc-300 hover:border-white/25'
-                            } disabled:opacity-40`}
-                          >
-                            <div className="text-xs font-black">{opt.label}</div>
-                            <div className="text-[10px] text-zinc-400">{opt.desc}</div>
-                          </button>
-                        ))}
-                      </div>
-                      <TimingBar
-                        active={!match.hasPendingIntent}
-                        disabled={match.hasPendingIntent}
-                        onLockTiming={handleLockShot}
-                      />
-                    </div>
-                  )}
-
-                  {isBowlingUser && (
-                    <div className="space-y-3">
-                      <PitchMapSelector
-                        line={pitchLine}
-                        length={pitchLength}
-                        disabled={match.hasPendingDelivery}
-                        onSelect={(ln, len) => {
-                          setPitchLine(ln);
-                          setPitchLength(len);
-                        }}
-                      />
-
-                      <div className="flex flex-wrap gap-1.5">
-                        {BOWL_OPTIONS.map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            disabled={match.hasPendingDelivery}
-                            onClick={() => setDelivery(opt.id)}
-                            className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition ${
-                              delivery === opt.id
-                                ? 'bg-red-600 border-red-400 text-white'
-                                : 'bg-zinc-950/70 border-white/10 text-zinc-400 hover:text-white'
-                            } disabled:opacity-40`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div>
-                        <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-zinc-500 mb-1.5">
-                          <Shield className="w-3 h-3" /> Field Preset
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {FIELD_OPTIONS.map((f) => (
-                            <button
-                              key={f.id}
-                              type="button"
-                              onClick={() => onSetField(f.id)}
-                              className={`px-2 py-1 rounded-lg border text-[10px] font-bold transition ${
-                                match.fieldPreset === f.id
-                                  ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                                  : 'bg-zinc-950/60 border-white/10 text-zinc-400 hover:text-white'
-                              }`}
-                            >
-                              {f.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={match.hasPendingDelivery}
-                        onClick={handleBowlBall}
-                        className="w-full py-3 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-40 text-white font-black text-sm tracking-wide transition active:scale-[0.98]"
-                      >
-                        {match.hasPendingDelivery ? 'WAITING FOR BATTER...' : 'BOWL DELIVERY'}
-                      </button>
-                    </div>
-                  )}
-
-                  {isSpectator && (
-                    <p className="text-xs text-zinc-400 text-center py-8">
-                      Watching {match.battingCode} vs {match.bowlingCode} live — captains are locking tactics!
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {match.phase === 'COMPLETED' && (
-                <div className="text-center py-8">
-                  <Trophy className="w-12 h-12 text-amber-400 mx-auto mb-3" />
-                  <div className="text-xs font-black uppercase tracking-widest text-amber-400">Match Result</div>
-                  <h2 className="text-2xl font-black text-white mt-1">{match.resultSummary}</h2>
-                  {isHost && (
-                    <button
-                      onClick={onBackToBracket}
-                      className="mt-5 px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-sm"
-                    >
-                      Return to Tournament Bracket
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+            <AimWheel angle={shotAngle} onChangeAngle={setShotAngle} disabled={match.hasPendingIntent} />
           </div>
 
-          <div className="glass-card rounded-3xl p-4">
-            <div className="text-xs font-black uppercase tracking-wider text-zinc-300 mb-2.5">
-              Live Ball-by-Ball Commentary
+          <div className="absolute bottom-[96px] sm:bottom-[86px] right-3 sm:right-5 z-20 flex flex-col items-end gap-2">
+            <div className="flex items-center gap-1 bg-zinc-950/70 backdrop-blur-md border border-white/15 rounded-full p-1">
+              {SHOT_STYLES.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setShotStyle(s.id)}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-black transition ${
+                    shotStyle === s.id ? 'bg-amber-500 text-zinc-950' : 'text-zinc-300 hover:text-white'
+                  }`}
+                  style={{ touchAction: 'manipulation' }}
+                >
+                  {s.label}
+                </button>
+              ))}
             </div>
-            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-              {(match.ballLog || []).length === 0 && (
-                <p className="text-xs text-zinc-500 text-center py-3">No deliveries bowled yet.</p>
-              )}
-              {(match.ballLog || []).map((b) => (
-                <div key={b.id} className="flex items-start gap-2.5 px-3 py-2 rounded-xl bg-zinc-950/60 border border-white/5 text-xs">
-                  <span className="font-mono text-zinc-500 shrink-0">{b.overLabel}</span>
-                  <span className={`min-w-[24px] h-6 px-1 rounded-full flex items-center justify-center text-[10px] shrink-0 ${pillStyle(b.isExtra ? b.outcome : b.isWicket ? 'W' : String(b.runs))}`}>
-                    {b.isExtra ? b.outcome : b.isWicket ? 'W' : b.runs}
-                  </span>
-                  <span className="text-zinc-200 leading-snug">{b.commentary}</span>
-                </div>
+
+            <div className="grid grid-cols-2 gap-1.5 w-[200px] sm:w-[228px]">
+              {[
+                { id: 'FRONT', label: 'FRONT FOOT' },
+                { id: 'BACK', label: 'BACK FOOT' },
+                { id: 'SPECIAL', label: 'SPECIAL / SLOG' },
+                { id: 'LEAVE', label: 'LEAVE' }
+              ].map((fw) => (
+                <button
+                  key={fw.id}
+                  type="button"
+                  onClick={() => handleQuickFootwork(fw.id)}
+                  className={`min-h-[48px] px-2 rounded-xl border text-[10px] font-black uppercase tracking-wide backdrop-blur-md transition active:scale-95 ${
+                    footwork === fw.id
+                      ? 'bg-red-600/90 border-amber-400 text-white shadow-lg shadow-red-900/40'
+                      : 'bg-zinc-950/75 border-white/15 text-zinc-200 hover:border-white/30'
+                  }`}
+                  style={{ touchAction: 'manipulation' }}
+                >
+                  {fw.label}
+                </button>
               ))}
             </div>
           </div>
-        </div>
+        </>
+      )}
 
-        <div className="lg:col-span-4">
+      {match.phase === 'BALL_PICK' && isBowlingUser && (
+        <div className="absolute bottom-[96px] sm:bottom-[86px] right-3 sm:right-5 z-20 flex flex-col items-end gap-2 max-w-[230px]">
+          <div className="text-[10px] font-bold text-amber-300 bg-zinc-950/75 px-2.5 py-1 rounded-full border border-white/10">
+            Tap pitch: {pitchLine.replace('_', ' ')} • {pitchLength.replace('_', ' ')}
+          </div>
+          <div className="flex flex-wrap justify-end gap-1">
+            {BOWL_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={match.hasPendingDelivery}
+                onClick={() => setDelivery(opt.id)}
+                className={`px-2.5 py-2 rounded-xl border text-[11px] font-black backdrop-blur-md transition ${
+                  delivery === opt.id
+                    ? 'bg-red-600 border-amber-400 text-white'
+                    : 'bg-zinc-950/75 border-white/15 text-zinc-300'
+                }`}
+                style={{ touchAction: 'manipulation' }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap justify-end gap-1">
+            {FIELD_OPTIONS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => onSetField(f.id)}
+                className={`px-2 py-1 rounded-lg border text-[10px] font-bold backdrop-blur-md ${
+                  match.fieldPreset === f.id
+                    ? 'bg-amber-500/25 border-amber-400 text-amber-300'
+                    : 'bg-zinc-950/70 border-white/10 text-zinc-400'
+                }`}
+                style={{ touchAction: 'manipulation' }}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            disabled={match.hasPendingDelivery}
+            onClick={handleBowlBall}
+            className="w-full min-h-[48px] px-6 rounded-2xl bg-red-600 hover:bg-red-500 disabled:opacity-40 text-white font-black text-sm shadow-xl shadow-red-900/40"
+            style={{ touchAction: 'manipulation' }}
+          >
+            {match.hasPendingDelivery ? 'WAITING...' : 'BOWL BALL'}
+          </button>
+        </div>
+      )}
+
+      {(match.phase === 'TOSS' || match.phase === 'TOSS_DECISION' || match.phase === 'OPENING_PICK' || match.phase === 'BOWLER_PICK' || match.phase === 'NEXT_BATTER' || match.phase === 'COMPLETED') && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[2px]">
+          <div className="glass-card rounded-3xl p-6 w-full max-w-md text-center">
+            {match.phase === 'TOSS' && (
+              <>
+                <div className="text-xs font-bold uppercase tracking-widest text-amber-400 mb-2">Coin Toss</div>
+                <h2 className="text-2xl font-black text-white mb-5">{match.teamA.code} ({match.teamA.ownerName}) calls!</h2>
+                {isCaller ? (
+                  <div className="flex justify-center gap-3">
+                    <button onClick={() => onTossCall('HEADS')} className="px-8 py-3.5 rounded-2xl bg-red-600 hover:bg-red-500 text-white font-black">HEADS</button>
+                    <button onClick={() => onTossCall('TAILS')} className="px-8 py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black">TAILS</button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-400">Waiting for {match.teamA.ownerName}...</p>
+                )}
+              </>
+            )}
+
+            {match.phase === 'TOSS_DECISION' && (
+              <>
+                <div className="text-xs font-bold uppercase tracking-widest text-amber-400 mb-2">Landed {match.toss.coinResult}!</div>
+                <h2 className="text-2xl font-black text-white mb-5">{match.toss.winnerCode} won the toss!</h2>
+                {isTossWinner ? (
+                  <div className="flex justify-center gap-3">
+                    <button onClick={() => onTossDecision('BAT')} className="px-7 py-3.5 rounded-2xl bg-amber-500 text-zinc-950 font-black">BAT FIRST</button>
+                    <button onClick={() => onTossDecision('BOWL')} className="px-7 py-3.5 rounded-2xl bg-red-600 text-white font-black">BOWL FIRST</button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-400">Waiting for {match.toss.winnerCode}...</p>
+                )}
+              </>
+            )}
+
+            {match.phase === 'OPENING_PICK' && (
+              <>
+                <h2 className="text-lg font-black text-white mb-4">{match.battingCode}: Opening Pair</h2>
+                {isBattingUser || isHost ? (
+                  <div className="space-y-3 text-left">
+                    <select value={opener1} onChange={(e) => setOpener1(e.target.value)} className="w-full bg-zinc-950 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white">
+                      <option value="">Select Striker...</option>
+                      {batTeam.squad.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.role})</option>)}
+                    </select>
+                    <select value={opener2} onChange={(e) => setOpener2(e.target.value)} className="w-full bg-zinc-950 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white">
+                      <option value="">Select Non-Striker...</option>
+                      {batTeam.squad.filter((p) => p.id !== opener1).map((p) => <option key={p.id} value={p.id}>{p.name} ({p.role})</option>)}
+                    </select>
+                    <button onClick={() => onSelectOpeners(opener1 || batTeam.squad[0].id, opener2 || batTeam.squad[1].id)} className="w-full py-3 rounded-xl bg-red-600 text-white text-xs font-black">
+                      Send Openers
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-400">Waiting for {match.battingCode}...</p>
+                )}
+              </>
+            )}
+
+            {match.phase === 'BOWLER_PICK' && (
+              <>
+                <h2 className="text-lg font-black text-white mb-3">{match.bowlingCode}: Over {match.overs + 1} Bowler</h2>
+                {isBowlingUser || isHost ? (
+                  <div className="grid grid-cols-2 gap-2 max-h-64 overflow-y-auto text-left">
+                    {availableBowlers.map((p) => (
+                      <button key={p.id} onClick={() => onSelectBowler(p.id)} className="flex items-center gap-2 p-2.5 rounded-xl bg-zinc-950 hover:bg-red-600/20 border border-white/10">
+                        <PlayerAvatar name={p.name} imageUrl={p.imageUrl} role={p.role} size="xs" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">{p.name}</div>
+                          <div className="text-[10px] text-zinc-400">{p.role}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-400">Waiting for {match.bowlingCode}...</p>
+                )}
+              </>
+            )}
+
+            {match.phase === 'NEXT_BATTER' && (
+              <>
+                <h2 className="text-lg font-black text-white mb-3">WICKET! Next Batter ({match.battingCode})</h2>
+                {isBattingUser || isHost ? (
+                  <div className="grid grid-cols-2 gap-2 max-h-64 overflow-y-auto text-left">
+                    {availableBatters.map((p) => (
+                      <button key={p.id} onClick={() => onSelectNextBatter(p.id)} className="flex items-center gap-2 p-2.5 rounded-xl bg-zinc-950 hover:bg-amber-500/20 border border-white/10">
+                        <PlayerAvatar name={p.name} imageUrl={p.imageUrl} role={p.role} size="xs" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">{p.name}</div>
+                          <div className="text-[10px] text-zinc-400">{p.role}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-400">Waiting for {match.battingCode}...</p>
+                )}
+              </>
+            )}
+
+            {match.phase === 'COMPLETED' && (
+              <>
+                <Trophy className="w-12 h-12 text-amber-400 mx-auto mb-3" />
+                <div className="text-xs font-black uppercase tracking-widest text-amber-400">Match Result</div>
+                <h2 className="text-2xl font-black text-white mt-1">{match.resultSummary}</h2>
+                {isHost && (
+                  <button onClick={onBackToBracket} className="mt-5 px-6 py-3 rounded-xl bg-amber-500 text-zinc-950 font-black text-sm">
+                    Return to Tournament Bracket
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {voiceDrawerOpen && (
+        <div className="absolute top-16 right-3 z-40 w-72">
+          <div className="relative">
+            <button onClick={() => setVoiceDrawerOpen(false)} className="absolute -top-2 -right-2 p-1 rounded-full bg-zinc-900 border border-white/20 text-zinc-300 z-10">
+              <X className="w-3.5 h-3.5" />
+            </button>
+            <VoiceChatBar voice={voice} />
+          </div>
+        </div>
+      )}
+
+      {chatDrawerOpen && (
+        <div className="fixed inset-y-0 right-0 z-40 w-full max-w-sm p-3 bg-black/50 backdrop-blur-sm">
           <ChatPanel
             messages={state.chatLog || []}
             onSendChat={onSendChat}
             onSendReaction={onSendReaction}
-            className="h-[calc(100vh-120px)] sticky top-4"
+            onClose={() => setChatDrawerOpen(false)}
+            className="h-full"
           />
         </div>
-      </div>
       )}
+
+      <footer className="absolute bottom-0 inset-x-0 z-20 px-2 sm:px-4 pb-2 pt-1 pointer-events-none">
+        <div className="pointer-events-auto max-w-6xl mx-auto bg-zinc-950/85 backdrop-blur-xl border border-white/15 rounded-2xl px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shadow-2xl">
+          <div className="hidden md:flex items-center gap-3 min-w-0">
+            {match.striker && (
+              <div className="flex items-center gap-2 min-w-0">
+                <PlayerAvatar name={match.striker.name} imageUrl={match.striker.imageUrl} role={match.striker.role} size="xs" />
+                <div className="leading-tight min-w-0">
+                  <div className="text-[11px] font-black text-white truncate max-w-[100px]">{match.striker.name}*</div>
+                  <div className="text-[10px] font-mono text-amber-400">{match.striker.matchRuns}({match.striker.matchBalls})</div>
+                </div>
+              </div>
+            )}
+            {match.nonStriker && (
+              <div className="flex items-center gap-2 min-w-0 opacity-75">
+                <PlayerAvatar name={match.nonStriker.name} imageUrl={match.nonStriker.imageUrl} role={match.nonStriker.role} size="xs" />
+                <div className="leading-tight min-w-0">
+                  <div className="text-[11px] font-bold text-zinc-200 truncate max-w-[100px]">{match.nonStriker.name}</div>
+                  <div className="text-[10px] font-mono text-zinc-400">{match.nonStriker.matchRuns}({match.nonStriker.matchBalls})</div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3 mx-auto">
+            <div className="text-center">
+              <div className="flex items-baseline gap-2 justify-center">
+                <span className="text-xs font-black text-red-400">{match.battingCode || match.teamA.code}</span>
+                <span className="text-xl sm:text-2xl font-black text-white leading-none">{match.runs}/{match.wickets}</span>
+                <span className="text-xs font-mono text-amber-400">{match.oversText}/{match.formatOvers}</span>
+              </div>
+              <div className="flex items-center justify-center gap-2 text-[10px] text-zinc-400 mt-0.5">
+                <span>CRR {match.crr}</span>
+                {match.target !== null && <span className="text-amber-300">Need {match.runsNeeded} ({match.ballsLeft}b)</span>}
+              </div>
+            </div>
+
+            <div className="hidden sm:flex items-center gap-1">
+              {(match.currentOverBalls || []).slice(-6).map((b, i) => (
+                <span key={i} className={`min-w-[20px] h-5 px-1 rounded-full flex items-center justify-center text-[9px] ${pillStyle(b)}`}>
+                  {b}
+                </span>
+              ))}
+            </div>
+
+            {match.phase === 'BALL_PICK' && (
+              <div className={`w-9 h-9 rounded-xl border flex flex-col items-center justify-center shrink-0 ${
+                match.ballTimer <= 3 ? 'border-red-500 bg-red-600/25 text-red-400 animate-timerPulse' : 'border-white/15 bg-zinc-900 text-white'
+              }`}>
+                <Clock className="w-2.5 h-2.5 opacity-60" />
+                <span className="text-xs font-black font-mono leading-none">{match.ballTimer}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="hidden md:flex items-center gap-2 min-w-0 justify-end">
+            {match.bowler && (
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="leading-tight text-right min-w-0">
+                  <div className="text-[11px] font-black text-white truncate max-w-[100px]">{match.bowler.name}</div>
+                  <div className="text-[10px] font-mono text-red-400">
+                    {match.bowler.bowlWickets ?? 0}-{match.bowler.bowlRuns ?? 0} ({match.bowler.bowlOvers || '0.0'})
+                  </div>
+                </div>
+                <PlayerAvatar name={match.bowler.name} imageUrl={match.bowler.imageUrl} role={match.bowler.role} size="xs" />
+              </div>
+            )}
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

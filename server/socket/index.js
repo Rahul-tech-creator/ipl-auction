@@ -1044,7 +1044,7 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
       ack?.({ ok: true, fieldPreset: cleanPreset });
     });
 
-    socket.on('match_pick_ball', ({ roomCode, intent, direction, timing, delivery, line, length, fieldPreset, clientId } = {}, ack) => {
+    socket.on('match_pick_ball', ({ roomCode, intent, shotStyle, footwork, batterShift, direction, shotAngle, timing, delivery, line, length, fieldPreset, clientId } = {}, ack) => {
       const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
       const playerId = String(clientId || socket.data.clientId || socket.id).trim();
       const room = getRoom(code);
@@ -1054,9 +1054,13 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
       const batTeam = match.battingCode === match.teamA.code ? match.teamA : match.teamB;
       const bowlTeam = match.bowlingCode === match.teamA.code ? match.teamA : match.teamB;
 
-      if (intent && batTeam.ownerId === playerId) {
-        match.pendingIntent = String(intent).toUpperCase();
+      if ((intent || shotStyle || footwork) && batTeam.ownerId === playerId) {
+        match.pendingIntent = String(intent || 'ROTATE').toUpperCase();
+        if (shotStyle) match.pendingShotStyle = String(shotStyle).toUpperCase();
+        if (footwork) match.pendingFootwork = String(footwork).toUpperCase();
+        if (batterShift !== undefined) match.pendingBatterShift = Number(batterShift) || 0;
         if (direction) match.pendingDirection = String(direction).toUpperCase();
+        if (shotAngle !== undefined && shotAngle !== null) match.pendingShotAngle = Number(shotAngle);
         if (timing) match.pendingTiming = String(timing).toUpperCase();
       }
       if (delivery && bowlTeam.ownerId === playerId) {
