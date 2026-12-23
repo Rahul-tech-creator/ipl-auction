@@ -1,6 +1,7 @@
 import assert from 'assert';
 import { io } from 'socket.io-client';
 import { SEED_PLAYERS } from './data/players.js';
+import { IPL_TEAMS } from './data/teams.js';
 import {
   validateBid,
   checkDisqualification,
@@ -8,6 +9,15 @@ import {
   enrichTeamsWithPredictions,
   formatLakhs
 } from './utils/rules.js';
+import { createTournament, recordTournamentResult } from './utils/tournament.js';
+import {
+  createMatchState,
+  resolveMatchToss,
+  applyTossDecision,
+  applyOpeningPair,
+  applyBowlerPick,
+  finishCurrentDelivery
+} from './matchEngine.js';
 import { buildTeamState } from './utils/roomStore.js';
 
 const SERVER_URL = process.env.TEST_SERVER_URL || 'http://127.0.0.1:5000';
@@ -102,7 +112,64 @@ function testRuleEngineAndPool() {
   assert.ok(predKKR.analysis.winProbability === 100, 'Sole qualified team gets 100% win chance');
   assert.strictEqual(predMI.analysis.winProbability, 0, 'Disqualified team gets 0% win chance');
 
-  console.log(`PASS [Unit]: Pool=${SEED_PLAYERS.length} (>=160), Lakh steps, DQ rule, OS limit, WK rule & predictions verified.`);
+  const goats = new Set(IPL_TEAMS.map((t) => t.goat.name));
+  assert.strictEqual(SEED_PLAYERS.filter((p) => goats.has(p.name)).length, 0, 'Zero overlap with 10 GOATs');
+  assert.strictEqual(IPL_TEAMS.find((t) => t.code === 'LSG').goat.name, 'Nicholas Pooran');
+  const vs = SEED_PLAYERS.find((p) => p.name === 'Vaibhav Sooryavanshi');
+  assert.ok(vs && vs.rating >= 93 && vs.stats.runs === 776 && vs.stats.strikeRate === 237.31, 'Vaibhav Sooryavanshi IPL 2026 stats mismatch');
+
+  const mkTeams = (n) => IPL_TEAMS.slice(0, n).map((t) => ({ code: t.code, name: t.name, ownerId: t.code, ownerName: t.code, disqualified: false, squad: Array.from({ length: 11 }, (_, i) => ({ id: `${t.code}-${i}`, name: `${t.code} P${i}`, role: i === 0 ? 'WK' : i < 5 ? 'BAT' : i < 8 ? 'BOWL' : 'ALL', rating: 84, stats: { strikeRate: 145, economy: 8.1 } })) }));
+
+  const t2 = createTournament(mkTeams(2), 2);
+  assert.strictEqual(t2.mode, 'DIRECT_FINAL');
+  assert.strictEqual(t2.matches.length, 1);
+
+  const t3 = createTournament(mkTeams(3), 5);
+  assert.strictEqual(t3.mode, 'ROUND_ROBIN_3');
+  assert.strictEqual(t3.matches.filter((m) => m.stage === 'League').length, 3);
+
+  const t4 = createTournament(mkTeams(4), 5);
+  assert.strictEqual(t4.mode, 'SEMIS_4');
+  assert.strictEqual(t4.matches.length, 3);
+
+  const t6 = createTournament(mkTeams(6), 5);
+  assert.strictEqual(t6.mode, 'LEAGUE_PLAYOFFS');
+  assert.ok(t6.matches.some((m) => m.id === 'q1') && t6.matches.some((m) => m.id === 'elim'));
+
+  const [mA, mB] = mkTeams(2);
+  const match = createMatchState({ matchId: 'final', stage: 'Final', teamA: mA, teamB: mB, formatOvers: 2 });
+  resolveMatchToss(match, 'HEADS');
+  applyTossDecision(match, 'BAT');
+  applyOpeningPair(match, mA.squad[0].id, mA.squad[1].id);
+  applyBowlerPick(match, mB.squad[5].id);
+  for (let i = 0; i < 6; i += 1) {
+    match.pendingIntent = 'ROTATE';
+    match.pendingDelivery = 'GOOD_LENGTH';
+    finishCurrentDelivery(match, 0.45);
+  }
+  applyBowlerPick(match, mB.squad[6].id);
+  for (let i = 0; i < 6; i += 1) {
+    match.pendingIntent = 'ROTATE';
+    match.pendingDelivery = 'GOOD_LENGTH';
+    finishCurrentDelivery(match, 0.45);
+  }
+  assert.strictEqual(match.inningsNumber, 2, 'Should transition to innings 2 after 2 overs complete');
+  const firstInningsRuns = match.innings1Summary.runs;
+  applyOpeningPair(match, match.teamB.code === mB.code ? mB.squad[0].id : mA.squad[0].id, match.teamB.code === mB.code ? mB.squad[1].id : mA.squad[1].id);
+  applyBowlerPick(match, match.teamA.code === mA.code ? mA.squad[5].id : mB.squad[5].id);
+  match.runs = firstInningsRuns;
+  match.overs = 1;
+  match.balls = 5;
+  match.pendingIntent = 'DEFEND';
+  match.pendingDelivery = 'GOOD_LENGTH';
+  finishCurrentDelivery(match, 0.05);
+  assert.strictEqual(match.isSuperOver, true, 'Tied match must trigger Super Over');
+
+  recordTournamentResult(t2, 'final', { winnerCode: t2.matches[0].teamACode, loserCode: t2.matches[0].teamBCode, summary: 'Won!' });
+  assert.strictEqual(t2.status, 'COMPLETED');
+  console.log('PASS [Bracket+Match]: 2/3/4/6-team auto-brackets, innings transition & Super Over tie verified.');
+
+  console.log(`PASS [Unit]: Pool=${SEED_PLAYERS.length} (>=200), IPL 2026 ratings, Lakh steps, DQ rule, OS limit, WK rule & predictions verified.`);
 }
 
 async function testAuthFlow() {

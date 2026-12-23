@@ -312,22 +312,6 @@ export function AuctionRoomPage({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 mt-5">
-                  {[
-                    { label: 'Matches', val: player.stats?.matches ?? 0 },
-                    { label: 'Runs', val: player.stats?.runs ?? 0 },
-                    { label: 'SR', val: player.stats?.strikeRate ?? 0 },
-                    { label: 'Avg', val: player.stats?.average ?? 0 },
-                    { label: 'Wickets', val: player.stats?.wickets ?? 0 },
-                    { label: 'Econ', val: player.stats?.economy ?? 0 }
-                  ].map((stat) => (
-                    <div key={stat.label} className="bg-zinc-950/60 border border-white/10 rounded-xl px-3 py-2 text-center">
-                      <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">{stat.label}</div>
-                      <div className="text-sm sm:text-base font-bold text-white mt-0.5">{stat.val}</div>
-                    </div>
-                  ))}
-                </div>
-
                 <div className="mt-6 pt-5 border-t border-white/10 flex flex-col gap-5">
                   <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                     <div>

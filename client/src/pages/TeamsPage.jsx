@@ -50,44 +50,22 @@ export function TeamsPage() {
               </div>
 
               <div className="mt-5 p-4 rounded-2xl bg-zinc-950/70 border border-amber-500/20">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <PlayerAvatar name={g.name} imageUrl={g.imageUrl} role={g.role} size="md" />
-                    <div className="min-w-0">
-                      <div className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 uppercase tracking-wider mb-1">
-                        <Crown className="w-3 h-3" /> Retained GOAT
-                      </div>
-                      <div className="text-lg font-extrabold text-white truncate">{g.name}</div>
-                      <div className="flex items-center gap-2 text-[11px] text-zinc-400 mt-0.5">
-                        <span className="px-1.5 py-0.5 rounded bg-white/5 text-zinc-200 font-semibold">{g.role}</span>
-                        <span className="inline-flex items-center gap-1">
-                          <Globe className="w-3 h-3" /> {g.country}
-                        </span>
-                      </div>
+                <div className="flex items-center gap-3 min-w-0">
+                  <PlayerAvatar name={g.name} imageUrl={g.imageUrl} role={g.role} size="md" />
+                  <div className="min-w-0">
+                    <div className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 uppercase tracking-wider mb-1">
+                      <Crown className="w-3 h-3" /> Retained GOAT
                     </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-[10px] text-zinc-500">OVR</div>
-                    <div className="text-2xl font-black text-amber-400">{g.rating}</div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-4 gap-2 mt-4 text-center text-[10px]">
-                  <div className="bg-zinc-900/70 rounded-lg py-1.5 border border-white/5">
-                    <div className="text-zinc-500">Matches</div>
-                    <div className="text-xs font-bold text-white">{g.stats?.matches ?? 0}</div>
-                  </div>
-                  <div className="bg-zinc-900/70 rounded-lg py-1.5 border border-white/5">
-                    <div className="text-zinc-500">Runs</div>
-                    <div className="text-xs font-bold text-white">{g.stats?.runs ?? 0}</div>
-                  </div>
-                  <div className="bg-zinc-900/70 rounded-lg py-1.5 border border-white/5">
-                    <div className="text-zinc-500">SR</div>
-                    <div className="text-xs font-bold text-white">{g.stats?.strikeRate ?? 0}</div>
-                  </div>
-                  <div className="bg-zinc-900/70 rounded-lg py-1.5 border border-white/5">
-                    <div className="text-zinc-500">Wickets</div>
-                    <div className="text-xs font-bold text-white">{g.stats?.wickets ?? 0}</div>
+                    <div className="text-lg font-extrabold text-white truncate">{g.name}</div>
+                    <div className="flex items-center gap-2 text-[11px] text-zinc-400 mt-0.5">
+                      <span className="px-1.5 py-0.5 rounded bg-white/5 text-zinc-200 font-semibold">{g.role}</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Globe className="w-3 h-3" /> {g.country}
+                      </span>
+                      <span className={`text-[10px] font-bold ${g.isOverseas ? 'text-red-400' : 'text-zinc-400'}`}>
+                        {g.isOverseas ? 'OS' : 'IND'}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>

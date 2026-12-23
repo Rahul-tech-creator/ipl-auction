@@ -1,4 +1,5 @@
-import { ArrowLeft, Crown, Trophy, ShieldCheck, ShieldX, TrendingUp, AlertTriangle } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Crown, Trophy, ShieldCheck, ShieldX, TrendingUp, AlertTriangle, Play } from 'lucide-react';
 import { formatCr } from '../lib/rules';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 
@@ -23,12 +24,14 @@ function tierBadgeStyle(tier) {
   return 'bg-white/5 text-zinc-300 border-white/15';
 }
 
-export function ResultsPage({ state, onBackHome }) {
+export function ResultsPage({ state, clientId, onPlayTournament, onBackHome }) {
+  const [formatOvers, setFormatOvers] = useState(5);
   const allTeams = [...(state.teams || [])];
   const qualified = allTeams
     .filter((t) => !t.disqualified)
     .sort((a, b) => (b.analysis?.overallPower ?? b.squadStrength ?? 0) - (a.analysis?.overallPower ?? a.squadStrength ?? 0));
   const disqualified = allTeams.filter((t) => t.disqualified);
+  const isHost = state.hostId === clientId;
 
   const winner = qualified[0];
   const runnerUp = qualified[1];
@@ -49,13 +52,34 @@ export function ResultsPage({ state, onBackHome }) {
           </p>
         </div>
 
-        <button
-          onClick={onBackHome}
-          className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-white text-sm font-semibold flex items-center gap-2 transition"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back to Home
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {onPlayTournament && isHost && qualified.length >= 2 && (
+            <div className="flex items-center gap-2 glass-subtle px-2.5 py-1.5 rounded-xl">
+              <select
+                value={formatOvers}
+                onChange={(e) => setFormatOvers(Number(e.target.value))}
+                className="bg-zinc-950 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-amber-400 font-bold"
+              >
+                <option value={2}>2-Over Blitz</option>
+                <option value={5}>5-Over Classic</option>
+                <option value={10}>10-Over Full</option>
+              </select>
+              <button
+                onClick={() => onPlayTournament(formatOvers)}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-black flex items-center gap-1.5 transition"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" /> Play Tournament
+              </button>
+            </div>
+          )}
+          <button
+            onClick={onBackHome}
+            className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-white text-sm font-semibold flex items-center gap-2 transition"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to Home
+          </button>
+        </div>
       </div>
 
       {winner && (

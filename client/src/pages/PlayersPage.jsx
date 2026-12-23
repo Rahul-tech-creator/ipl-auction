@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { Globe, Search, Star, Filter } from 'lucide-react';
+import { Globe, Search, Filter } from 'lucide-react';
 import { API_BASE } from '../lib/socket';
 import { formatCr } from '../lib/rules';
 import { PlayerAvatar } from '../components/PlayerAvatar';
@@ -11,7 +11,7 @@ export function PlayersPage() {
   const [query, setQuery] = useState('');
   const [role, setRole] = useState('ALL_ROLES');
   const [origin, setOrigin] = useState('BOTH');
-  const [sortBy, setSortBy] = useState('rating');
+  const [sortBy, setSortBy] = useState('price');
 
   useEffect(() => {
     axios
@@ -29,14 +29,18 @@ export function PlayersPage() {
         if (origin === 'OS' && !p.isOverseas) return false;
         if (query.trim()) {
           const q = query.trim().toLowerCase();
-          return p.name.toLowerCase().includes(q) || p.country.toLowerCase().includes(q);
+          return (
+            p.name.toLowerCase().includes(q) ||
+            p.country.toLowerCase().includes(q) ||
+            (p.pool || '').toLowerCase().includes(q)
+          );
         }
         return true;
       })
       .sort((a, b) => {
-        if (sortBy === 'price') return (b.basePrice || 0) - (a.basePrice || 0);
-        if (sortBy === 'set') return (a.set || 1) - (b.set || 1);
-        return (b.rating || 0) - (a.rating || 0);
+        if (sortBy === 'name') return a.name.localeCompare(b.name);
+        if (sortBy === 'pool') return (a.set || 1) - (b.set || 1);
+        return (b.basePrice || 0) - (a.basePrice || 0);
       });
   }, [players, query, role, origin, sortBy]);
 
@@ -49,10 +53,10 @@ export function PlayersPage() {
             Auction Player Pool
           </div>
           <h1 className="text-3xl sm:text-4xl font-black text-white">
-            Explore <span className="text-red-500">{players.length}+</span> IPL Stars
+            Explore <span className="text-red-500">{players.length}</span> IPL Stars
           </h1>
           <p className="text-xs text-zinc-400 mt-1">
-            Filter by role, nationality, base price, and T20 rating before entering the war room.
+            Browse every franchise target by role, nationality, pool, and base price.
           </p>
         </div>
         <div className="text-xs text-zinc-400">
@@ -66,7 +70,7 @@ export function PlayersPage() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search player or country..."
+            placeholder="Search player, country, or pool..."
             className="w-full bg-zinc-950/80 border border-white/10 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500/60"
           />
         </div>
@@ -108,9 +112,9 @@ export function PlayersPage() {
           onChange={(e) => setSortBy(e.target.value)}
           className="bg-zinc-950/80 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-red-500/60"
         >
-          <option value="rating">Sort: Rating</option>
           <option value="price">Sort: Base Price</option>
-          <option value="set">Sort: Set Order</option>
+          <option value="pool">Sort: Pool Order</option>
+          <option value="name">Sort: Name</option>
         </select>
       </div>
 
@@ -124,48 +128,34 @@ export function PlayersPage() {
               className="glass-card rounded-2xl p-4 hover:border-red-500/40 transition flex flex-col justify-between"
             >
               <div>
-                <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center justify-between gap-2 mb-3">
                   <span className="px-2 py-0.5 rounded bg-red-600/20 border border-red-500/30 text-red-400 text-[10px] font-black">
                     {p.role}
                   </span>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-400">
-                    <Star className="w-3 h-3 fill-amber-400" /> {p.rating}
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                    p.isOverseas
+                      ? 'bg-red-950/50 border-red-500/30 text-red-300'
+                      : 'bg-white/5 border-white/10 text-zinc-300'
+                  }`}>
+                    {p.isOverseas ? 'OVERSEAS' : 'INDIAN'}
                   </span>
                 </div>
-                <div className="flex items-center gap-3 mt-1">
-                  <PlayerAvatar name={p.name} imageUrl={p.imageUrl} role={p.role} size="sm" />
+                <div className="flex items-center gap-3">
+                  <PlayerAvatar name={p.name} imageUrl={p.imageUrl} role={p.role} size="md" />
                   <div className="min-w-0">
                     <div className="text-base font-extrabold text-white truncate">{p.name}</div>
                     <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 mt-0.5">
                       <Globe className="w-3 h-3 shrink-0" />
                       <span className="truncate">{p.country}</span>
-                      {p.pool && <span>• {p.pool}</span>}
                     </div>
                   </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5 mt-4 text-center">
-                <div className="bg-zinc-950/70 rounded-lg py-1.5 border border-white/5">
-                  <div className="text-[9px] text-zinc-500 uppercase">Mat</div>
-                  <div className="text-xs font-bold text-white">{p.stats?.matches ?? 0}</div>
-                </div>
-                <div className="bg-zinc-950/70 rounded-lg py-1.5 border border-white/5">
-                  <div className="text-[9px] text-zinc-500 uppercase">{p.role === 'BOWL' ? 'Wkts' : 'Runs'}</div>
-                  <div className="text-xs font-bold text-white">
-                    {p.role === 'BOWL' ? p.stats?.wickets ?? 0 : p.stats?.runs ?? 0}
-                  </div>
-                </div>
-                <div className="bg-zinc-950/70 rounded-lg py-1.5 border border-white/5">
-                  <div className="text-[9px] text-zinc-500 uppercase">{p.role === 'BOWL' ? 'Econ' : 'SR'}</div>
-                  <div className="text-xs font-bold text-white">
-                    {p.role === 'BOWL' ? p.stats?.economy ?? 0 : p.stats?.strikeRate ?? 0}
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between text-xs">
-                <span className="text-zinc-500">Base Price</span>
+              <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs">
+                <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300">
+                  {p.pool || `Set ${p.set}`}
+                </span>
                 <span className="font-black text-amber-400">{formatCr(p.basePrice)}</span>
               </div>
             </div>

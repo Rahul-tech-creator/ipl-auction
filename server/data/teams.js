@@ -16,10 +16,10 @@ export const IPL_TEAMS = [
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/2.png",
       "stats": {
-        "matches": 252,
-        "runs": 8004,
-        "strikeRate": 131.9,
-        "average": 38.7,
+        "matches": 267,
+        "runs": 8679,
+        "strikeRate": 165.84,
+        "average": 56.25,
         "wickets": 4,
         "economy": 8.8
       }
@@ -42,10 +42,10 @@ export const IPL_TEAMS = [
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/57.png",
       "stats": {
-        "matches": 264,
-        "runs": 5243,
-        "strikeRate": 137.5,
-        "average": 39.1,
+        "matches": 278,
+        "runs": 5412,
+        "strikeRate": 141.2,
+        "average": 39.4,
         "wickets": 0,
         "economy": 0
       }
@@ -64,14 +64,14 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 94,
+      "rating": 93,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/6.png",
       "stats": {
-        "matches": 257,
-        "runs": 6628,
-        "strikeRate": 131.1,
-        "average": 29.7,
+        "matches": 271,
+        "runs": 7045,
+        "strikeRate": 138.4,
+        "average": 31.2,
         "wickets": 15,
         "economy": 8
       }
@@ -90,16 +90,16 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 95,
+      "rating": 94,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/156.png",
       "stats": {
-        "matches": 177,
-        "runs": 1534,
-        "strikeRate": 165.8,
-        "average": 17,
-        "wickets": 180,
-        "economy": 6.7
+        "matches": 192,
+        "runs": 1780,
+        "strikeRate": 168.5,
+        "average": 18.2,
+        "wickets": 198,
+        "economy": 6.9
       }
     }
   },
@@ -116,16 +116,16 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 93,
+      "rating": 92,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/33.png",
       "stats": {
-        "matches": 58,
-        "runs": 515,
-        "strikeRate": 148.8,
-        "average": 18.4,
-        "wickets": 63,
-        "economy": 8.5
+        "matches": 72,
+        "runs": 610,
+        "strikeRate": 151,
+        "average": 19.2,
+        "wickets": 82,
+        "economy": 8.4
       }
     }
   },
@@ -146,10 +146,10 @@ export const IPL_TEAMS = [
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/190.png",
       "stats": {
-        "matches": 168,
-        "runs": 4419,
-        "strikeRate": 138.9,
-        "average": 30.7,
+        "matches": 182,
+        "runs": 4890,
+        "strikeRate": 144.6,
+        "average": 32.1,
         "wickets": 0,
         "economy": 0
       }
@@ -168,14 +168,14 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 90,
+      "rating": 91,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/12.png",
       "stats": {
-        "matches": 115,
-        "runs": 3127,
-        "strikeRate": 127.5,
-        "average": 32.2,
+        "matches": 130,
+        "runs": 3640,
+        "strikeRate": 139.2,
+        "average": 34,
         "wickets": 0,
         "economy": 0
       }
@@ -194,14 +194,14 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 92,
+      "rating": 91,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/18.png",
       "stats": {
-        "matches": 111,
-        "runs": 3284,
-        "strikeRate": 148.9,
-        "average": 35.3,
+        "matches": 126,
+        "runs": 3720,
+        "strikeRate": 151.5,
+        "average": 35.8,
         "wickets": 0,
         "economy": 0
       }
@@ -220,14 +220,14 @@ export const IPL_TEAMS = [
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 92,
+      "rating": 93,
       "isGoat": true,
       "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/62.png",
       "stats": {
-        "matches": 103,
-        "runs": 3216,
-        "strikeRate": 135.7,
-        "average": 37.8,
+        "matches": 118,
+        "runs": 3948,
+        "strikeRate": 163.02,
+        "average": 45.75,
         "wickets": 0,
         "economy": 0
       }
@@ -239,21 +239,21 @@ export const IPL_TEAMS = [
     "shortName": "Lucknow",
     "goat": {
       "id": "goat-lsg",
-      "name": "KL Rahul",
+      "name": "Nicholas Pooran",
       "role": "WK",
-      "country": "India",
-      "isOverseas": false,
+      "country": "West Indies",
+      "isOverseas": true,
       "pool": "Marquee",
       "basePrice": 0,
       "soldPrice": 0,
-      "rating": 91,
+      "rating": 92,
       "isGoat": true,
-      "imageUrl": "https://scores.iplt20.com/ipl/playerimages/KL%20Rahul.png",
+      "imageUrl": "https://documents.iplt20.com/ipl/IPLHeadshot2025/136.png",
       "stats": {
-        "matches": 132,
-        "runs": 4683,
-        "strikeRate": 134.6,
-        "average": 45.5,
+        "matches": 91,
+        "runs": 2290,
+        "strikeRate": 172.8,
+        "average": 35.4,
         "wickets": 0,
         "economy": 0
       }

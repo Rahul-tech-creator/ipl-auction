@@ -20,6 +20,8 @@ import { ProfilePage } from './pages/ProfilePage';
 import { LobbyPage } from './pages/LobbyPage';
 import { AuctionRoomPage } from './pages/AuctionRoomPage';
 import { ResultsPage } from './pages/ResultsPage';
+import { TournamentPage } from './pages/TournamentPage';
+import { MatchPage } from './pages/MatchPage';
 import { GoatReveal } from './components/GoatReveal';
 import { useVoiceChat } from './hooks/useVoiceChat';
 
@@ -107,6 +109,26 @@ export function App() {
       setRoomState(state);
     };
 
+    const onMatchUpdated = ({ match, tournament }) => {
+      setRoomState((prev) =>
+        prev
+          ? {
+              ...prev,
+              activeMatch: match ?? prev.activeMatch,
+              tournament: tournament ?? prev.tournament
+            }
+          : prev
+      );
+    };
+
+    const onMatchTimerTick = ({ timer }) => {
+      setRoomState((prev) =>
+        prev?.activeMatch
+          ? { ...prev, activeMatch: { ...prev.activeMatch, ballTimer: timer } }
+          : prev
+      );
+    };
+
     const onKicked = ({ reason }) => {
       voice.leaveVoice();
       clearSessionRoom();
@@ -152,6 +174,8 @@ export function App() {
     socket.on('player_sold', onPlayerSold);
     socket.on('player_unsold', onPlayerUnsold);
     socket.on('auction_completed', onAuctionCompleted);
+    socket.on('match_updated', onMatchUpdated);
+    socket.on('match_timer_tick', onMatchTimerTick);
     socket.on('kicked', onKicked);
     socket.on('chat_message', onChatMessage);
     socket.on('reaction_burst', onReactionBurst);
@@ -167,6 +191,8 @@ export function App() {
       socket.off('player_sold', onPlayerSold);
       socket.off('player_unsold', onPlayerUnsold);
       socket.off('auction_completed', onAuctionCompleted);
+      socket.off('match_updated', onMatchUpdated);
+      socket.off('match_timer_tick', onMatchTimerTick);
       socket.off('kicked', onKicked);
       socket.off('chat_message', onChatMessage);
       socket.off('reaction_burst', onReactionBurst);
@@ -336,7 +362,73 @@ export function App() {
     }
 
     if (roomState.status === 'COMPLETED') {
-      return <ResultsPage state={roomState} onBackHome={handleLeave} />;
+      if (roomState.activeMatch) {
+        return (
+          <MatchPage
+            state={roomState}
+            clientId={clientId}
+            voice={voice}
+            onTossCall={(call) =>
+              socket.emit('match_toss_call', { roomCode: roomState.roomCode, call, clientId })
+            }
+            onTossDecision={(decision) =>
+              socket.emit('match_toss_decision', { roomCode: roomState.roomCode, decision, clientId })
+            }
+            onSelectOpeners={(strikerId, nonStrikerId) =>
+              socket.emit('match_select_openers', {
+                roomCode: roomState.roomCode,
+                strikerId,
+                nonStrikerId,
+                clientId
+              })
+            }
+            onSelectBowler={(bowlerId) =>
+              socket.emit('match_select_bowler', { roomCode: roomState.roomCode, bowlerId, clientId })
+            }
+            onSelectNextBatter={(batterId) =>
+              socket.emit('match_select_next_batter', { roomCode: roomState.roomCode, batterId, clientId })
+            }
+            onPickBall={({ intent, delivery }) =>
+              socket.emit('match_pick_ball', {
+                roomCode: roomState.roomCode,
+                intent,
+                delivery,
+                clientId
+              })
+            }
+            onBackToBracket={() =>
+              socket.emit('match_back_to_bracket', { roomCode: roomState.roomCode, clientId })
+            }
+            onSendChat={handleSendChat}
+            onSendReaction={handleSendReaction}
+          />
+        );
+      }
+
+      if (roomState.tournament) {
+        return (
+          <TournamentPage
+            state={roomState}
+            clientId={clientId}
+            voice={voice}
+            onStartMatch={(matchId) =>
+              socket.emit('start_match', { roomCode: roomState.roomCode, matchId, clientId })
+            }
+            onBackHome={handleLeave}
+          />
+        );
+      }
+
+      return (
+        <ResultsPage
+          state={roomState}
+          clientId={clientId}
+          onPlayTournament={(formatOvers) =>
+            socket.emit('create_tournament', { roomCode: roomState.roomCode, formatOvers, clientId })
+          }
+          onBackHome={handleLeave}
+        />
+      );
     }
 
     return (
