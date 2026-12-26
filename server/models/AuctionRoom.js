@@ -75,7 +75,7 @@ const auctionRoomSchema = new mongoose.Schema(
     hostName: { type: String, required: true },
     status: {
       type: String,
-      enum: ['LOBBY', 'REVEAL', 'LIVE', 'PAUSED', 'ACCELERATED_READY', 'COMPLETED'],
+      enum: ['LOBBY', 'REVEAL', 'LIVE', 'PAUSED', 'ACCELERATED_READY', 'COMPLETED', 'CLOSED'],
       default: 'LOBBY'
     },
     teams: [teamSchema],

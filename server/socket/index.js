@@ -2,6 +2,7 @@ import {
   generateRoomCode,
   createRoomObject,
   getRoom,
+  deleteRoom,
   clearRoomTimers,
   buildTeamState,
   loadPlayerPool,
@@ -10,10 +11,12 @@ import {
   allActiveTeamsDone,
   addChatEntry,
   serializeRoomState,
-  persistRoomAsync
+  persistRoomAsync,
+  schedulePersistRoom,
+  archiveClosedRoomAsync
 } from '../utils/roomStore.js';
 import { TEAM_MAP } from '../data/teams.js';
-import { validateBid, formatLakhs, getTeamStats, computeSquadStrength, simulateSeason } from '../utils/rules.js';
+import { validateBid, formatLakhs, getTeamStats, getBidIncrement, computeSquadStrength, simulateSeason } from '../utils/rules.js';
 import { parseCookies, SESSION_COOKIE_NAME, getSessionByToken } from '../utils/auth.js';
 
 const TIMER_SECONDS = 30;
@@ -438,34 +441,61 @@ export function registerSocketHandlers(io, { isMongoConnected }) {
       }
 
       const bidValue = Math.round(Number(amount));
-      room.currentBid = bidValue;
-      room.highestBidderCode = team.code;
-      room.highestBidderName = team.name;
-      room.timer = TIMER_SECONDS;
-      room.bidHistory.unshift({
+      const nextStep = getBidIncrement(bidValue);
+      const nextMinBid = bidValue + nextStep;
+      const bidHistoryEntry = {
         id: `${Date.now()}-${team.code}-${bidValue}`,
         teamCode: team.code,
         teamName: team.name,
         ownerName: participant.name,
         amount: bidValue,
         timestamp: Date.now()
-      });
+      };
+
+      room.currentBid = bidValue;
+      room.highestBidderCode = team.code;
+      room.highestBidderName = team.name;
+      room.timer = TIMER_SECONDS;
+      room.bidHistory.unshift(bidHistoryEntry);
       if (room.bidHistory.length > 5) {
         room.bidHistory = room.bidHistory.slice(0, 5);
       }
 
-      const state = serializeRoomState(room);
-      io.to(room.roomCode).emit('bid_updated', {
-        bidAmount: bidValue,
-        teamCode: team.code,
-        teamName: team.name,
-        ownerName: participant.name,
+      const deltaPayload = {
+        currentBid: bidValue,
+        nextMinBid,
+        bidIncrement: nextStep,
+        highestBidder: participant.name,
+        highestBidderCode: team.code,
+        highestBidderName: team.name,
+        highestBidderTeam: team.code,
         timer: TIMER_SECONDS,
-        state
-      });
+        bidHistoryEntry
+      };
 
-      ack?.({ ok: true, bidAmount: bidValue, timer: TIMER_SECONDS });
-      persistRoomAsync(room, isMongoConnected);
+      io.to(room.roomCode).emit('bid_placed', deltaPayload);
+
+      ack?.({ ok: true, bidAmount: bidValue, currentBid: bidValue, timer: TIMER_SECONDS });
+      schedulePersistRoom(room, isMongoConnected, 450);
+    });
+
+    socket.on('close_room', ({ roomCode, clientId } = {}, ack) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      const playerId = String(clientId || socket.data.clientId || socket.id).trim();
+      const room = getRoom(code);
+
+      if (!room) return ack?.({ ok: false, error: 'Room not found' });
+      if (room.hostId !== playerId) return ack?.({ ok: false, error: 'Only the host can close the room' });
+
+      clearRoomTimers(room);
+      archiveClosedRoomAsync(room, isMongoConnected);
+      deleteRoom(code);
+
+      const payload = { roomCode: code, message: 'The host closed the room.' };
+      io.to(code).emit('room_closed', payload);
+      io.in(code).socketsLeave(code);
+
+      ack?.({ ok: true });
     });
 
     socket.on('skip_timer', ({ roomCode, clientId } = {}, ack) => {

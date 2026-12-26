@@ -45,6 +45,7 @@ export function createRoomObject({ roomCode, hostId, hostName }) {
     timer: 30,
     timerInterval: null,
     revealTimeout: null,
+    persistTimeout: null,
     lastResult: null,
     unsoldPlayers: [],
     soldHistory: [],
@@ -80,6 +81,10 @@ export function clearRoomTimers(room) {
   if (room.revealTimeout) {
     clearTimeout(room.revealTimeout);
     room.revealTimeout = null;
+  }
+  if (room.persistTimeout) {
+    clearTimeout(room.persistTimeout);
+    room.persistTimeout = null;
   }
 }
 
@@ -266,6 +271,10 @@ export function serializeRoomSummary(room) {
 
 export function persistRoomAsync(room, isMongoConnected) {
   if (!isMongoConnected()) return;
+  if (room.persistTimeout) {
+    clearTimeout(room.persistTimeout);
+    room.persistTimeout = null;
+  }
   const snapshot = serializeRoomSummary(room);
   AuctionRoom.findOneAndUpdate(
     { roomCode: room.roomCode },
@@ -285,5 +294,26 @@ export function persistRoomAsync(room, isMongoConnected) {
       }
     },
     { upsert: true, new: true }
+  ).catch(() => {});
+}
+
+export function schedulePersistRoom(room, isMongoConnected, delayMs = 450) {
+  if (!isMongoConnected() || !room) return;
+  if (room.persistTimeout) {
+    clearTimeout(room.persistTimeout);
+  }
+  room.persistTimeout = setTimeout(() => {
+    room.persistTimeout = null;
+    if (!rooms.has(room.roomCode)) return;
+    persistRoomAsync(room, isMongoConnected);
+  }, delayMs);
+}
+
+export function archiveClosedRoomAsync(room, isMongoConnected) {
+  if (!isMongoConnected() || !room) return;
+  const code = room.roomCode;
+  AuctionRoom.findOneAndUpdate(
+    { roomCode: code },
+    { $set: { status: 'CLOSED', completedAt: new Date() } }
   ).catch(() => {});
 }

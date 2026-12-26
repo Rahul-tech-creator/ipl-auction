@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, Crown, Lock, Play, Users, LogOut, UserX } from 'lucide-react';
+import { Check, Copy, Crown, Lock, Play, Users, LogOut, UserX, Trash2 } from 'lucide-react';
 import { ChatPanel } from '../components/ChatPanel';
 import { VoiceChatBar } from '../components/VoiceChatBar';
 import { PlayerAvatar } from '../components/PlayerAvatar';
@@ -13,10 +13,12 @@ export function LobbyPage({
   onStartAuction,
   onSendChat,
   onSendReaction,
+  onCloseRoom,
   onLeave,
   error
 }) {
   const [copied, setCopied] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
   const isHost = state.hostId === clientId;
   const lockedCount = state.teams?.length || 0;
   const canStart = isHost && lockedCount >= 2;
@@ -68,6 +70,36 @@ export function LobbyPage({
             <div className="px-3.5 py-2 rounded-xl bg-zinc-950/60 border border-white/10 text-xs text-zinc-400">
               Waiting for host ({state.hostName}) to start...
             </div>
+          )}
+          {isHost && onCloseRoom && (
+            confirmClose ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => { setConfirmClose(false); onCloseRoom(); }}
+                  className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black transition"
+                >
+                  Confirm Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClose(false)}
+                  className="px-2.5 py-2 rounded-xl bg-zinc-800 border border-white/10 text-zinc-300 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClose(true)}
+                className="px-3.5 py-2.5 rounded-xl bg-red-950/50 hover:bg-red-600/25 border border-red-500/40 text-red-300 text-xs font-bold flex items-center gap-1.5 transition"
+                title="Close room for everyone"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Close Room</span>
+              </button>
+            )
           )}
           <button
             onClick={onLeave}

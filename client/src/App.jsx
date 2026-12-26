@@ -77,11 +77,43 @@ export function App() {
       setRoomState((prev) => (prev ? { ...prev, timer } : prev));
     };
 
-    const onBidUpdated = ({ state }) => {
-      setRoomState(state);
+    const onBidPlaced = (delta) => {
+      if (!delta) return;
+      if (delta.state) {
+        setRoomState(delta.state);
+      } else {
+        setRoomState((prev) => {
+          if (!prev) return prev;
+          const entry = delta.bidHistoryEntry;
+          const nextHistory = entry
+            ? [entry, ...(prev.bidHistory || []).filter((b) => b.id !== entry.id)].slice(0, 5)
+            : prev.bidHistory || [];
+          return {
+            ...prev,
+            currentBid: delta.currentBid ?? prev.currentBid,
+            nextMinBid: delta.nextMinBid ?? prev.nextMinBid,
+            bidIncrement: delta.bidIncrement ?? prev.bidIncrement,
+            highestBidderCode: delta.highestBidderTeam || delta.highestBidderCode || prev.highestBidderCode,
+            highestBidderName: delta.highestBidderName || delta.highestBidder || prev.highestBidderName,
+            timer: delta.timer ?? prev.timer,
+            bidHistory: nextHistory
+          };
+        });
+      }
       setBidError('');
       setBidFlashKey((k) => k + 1);
       playBidSound(soundRef.current);
+    };
+
+    const onRoomClosed = ({ message } = {}) => {
+      voice.leaveVoice();
+      clearSessionRoom();
+      setRoomState(null);
+      setStampResult(null);
+      setBidError('');
+      setSavedResult(null);
+      setError(message || 'The host closed the room.');
+      setPage('home');
     };
 
     const onNextPlayer = (state) => {
@@ -151,13 +183,14 @@ export function App() {
     socket.on('connect', onConnect);
     socket.on('sync_state', onSync);
     socket.on('timer_tick', onTimerTick);
-    socket.on('bid_updated', onBidUpdated);
+    socket.on('bid_placed', onBidPlaced);
     socket.on('next_player', onNextPlayer);
     socket.on('player_sold', onPlayerSold);
     socket.on('player_unsold', onPlayerUnsold);
     socket.on('auction_completed', onAuctionCompleted);
     socket.on('season_simulated', onSeasonSimulated);
     socket.on('kicked', onKicked);
+    socket.on('room_closed', onRoomClosed);
     socket.on('chat_message', onChatMessage);
     socket.on('reaction_burst', onReactionBurst);
 
@@ -167,13 +200,14 @@ export function App() {
       socket.off('connect', onConnect);
       socket.off('sync_state', onSync);
       socket.off('timer_tick', onTimerTick);
-      socket.off('bid_updated', onBidUpdated);
+      socket.off('bid_placed', onBidPlaced);
       socket.off('next_player', onNextPlayer);
       socket.off('player_sold', onPlayerSold);
       socket.off('player_unsold', onPlayerUnsold);
       socket.off('auction_completed', onAuctionCompleted);
       socket.off('season_simulated', onSeasonSimulated);
       socket.off('kicked', onKicked);
+      socket.off('room_closed', onRoomClosed);
       socket.off('chat_message', onChatMessage);
       socket.off('reaction_burst', onReactionBurst);
     };
@@ -294,6 +328,13 @@ export function App() {
     socket.emit('send_reaction', { roomCode: roomState.roomCode, reaction, clientId });
   };
 
+  const handleCloseRoom = () => {
+    if (!roomState?.roomCode) return;
+    socket.emit('close_room', { roomCode: roomState.roomCode, clientId }, (res) => {
+      if (!res?.ok) setError(res?.error || 'Could not close room');
+    });
+  };
+
   const handleLeave = () => {
     voice.leaveVoice();
     clearSessionRoom();
@@ -335,6 +376,7 @@ export function App() {
           onStartAuction={handleStartAuction}
           onSendChat={handleSendChat}
           onSendReaction={handleSendReaction}
+          onCloseRoom={handleCloseRoom}
           onLeave={handleLeave}
           error={error}
         />
@@ -351,6 +393,7 @@ export function App() {
           state={roomState}
           clientId={clientId}
           onSimulateSeason={handleSimulateSeason}
+          onCloseRoom={handleCloseRoom}
           onBackHome={handleLeave}
         />
       );
@@ -375,6 +418,7 @@ export function App() {
         onKickPlayer={handleKickPlayer}
         onStartAcceleratedRound={handleStartAcceleratedRound}
         onFinalizeAuction={handleFinalizeAuction}
+        onCloseRoom={handleCloseRoom}
         onSendChat={handleSendChat}
         onSendReaction={handleSendReaction}
       />

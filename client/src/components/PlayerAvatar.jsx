@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 
 function getInitials(name = '') {
   const parts = String(name).trim().split(/\s+/).filter(Boolean);
@@ -34,7 +34,7 @@ const ROLE_STYLES = {
   }
 };
 
-export function PlayerAvatar({ name, imageUrl, role, size = 'md', className = '' }) {
+export const PlayerAvatar = memo(function PlayerAvatar({ name, imageUrl, role, size = 'md', className = '' }) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -83,4 +83,4 @@ export function PlayerAvatar({ name, imageUrl, role, size = 'md', className = ''
       )}
     </div>
   );
-}
+});

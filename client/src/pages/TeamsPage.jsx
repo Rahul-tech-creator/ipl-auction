@@ -4,6 +4,7 @@ import { Crown, Shield, Globe } from 'lucide-react';
 import { API_BASE } from '../lib/socket';
 import { formatCr } from '../lib/rules';
 import { PlayerAvatar } from '../components/PlayerAvatar';
+import { PlayerStatsGrid } from '../components/PlayerStatsGrid';
 
 export function TeamsPage() {
   const [teams, setTeams] = useState([]);
@@ -68,6 +69,11 @@ export function TeamsPage() {
                     </div>
                   </div>
                 </div>
+                {g.stats && (
+                  <div className="mt-3 pt-3 border-t border-white/10">
+                    <PlayerStatsGrid role={g.role} stats={g.stats} compact />
+                  </div>
+                )}
               </div>
             </div>
           );

@@ -1,6 +1,6 @@
 export const MIN_SQUAD_SIZE = 11;
 export const MAX_SQUAD_SIZE = 15;
-export const MAX_OVERSEAS = 6;
+export const MAX_OVERSEAS = 5;
 export const MAX_XI_OVERSEAS = 4;
 export const MIN_SLOT_RESERVE = 20;
 export const MAX_BAT = 7;

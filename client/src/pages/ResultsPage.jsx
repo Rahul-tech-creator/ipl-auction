@@ -1,4 +1,5 @@
-import { ArrowLeft, Crown, Trophy, ShieldCheck, ShieldX, TrendingUp, AlertTriangle, Sparkles } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Crown, Trophy, ShieldCheck, ShieldX, TrendingUp, AlertTriangle, Sparkles, Trash2 } from 'lucide-react';
 import { formatCr } from '../lib/rules';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 
@@ -58,7 +59,8 @@ function RoleGroup({ title, players, badgeColor = 'text-zinc-300' }) {
   );
 }
 
-export function ResultsPage({ state, clientId, onSimulateSeason, onBackHome }) {
+export function ResultsPage({ state, clientId, onSimulateSeason, onCloseRoom, onBackHome }) {
+  const [confirmClose, setConfirmClose] = useState(false);
   const allTeams = [...(state.teams || [])];
   const qualified = allTeams
     .filter((t) => !t.disqualified)
@@ -95,6 +97,35 @@ export function ResultsPage({ state, clientId, onSimulateSeason, onBackHome }) {
               <Sparkles className="w-4 h-4" />
               <span>{sim ? 'Re-Simulate Season' : 'Simulate Season'}</span>
             </button>
+          )}
+          {isHost && onCloseRoom && (
+            confirmClose ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => { setConfirmClose(false); onCloseRoom(); }}
+                  className="px-3 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black transition"
+                >
+                  Confirm Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClose(false)}
+                  className="px-2.5 py-2.5 rounded-xl bg-zinc-800 border border-white/10 text-zinc-300 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClose(true)}
+                className="px-3.5 py-2.5 rounded-xl bg-red-950/50 hover:bg-red-600/25 border border-red-500/40 text-red-300 text-xs font-bold flex items-center gap-1.5 transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Close Room</span>
+              </button>
+            )
           )}
           <button
             onClick={onBackHome}
@@ -286,7 +317,7 @@ export function ResultsPage({ state, clientId, onSimulateSeason, onBackHome }) {
                   </div>
                   <div className="bg-zinc-950/70 border border-white/10 rounded-xl p-2.5 text-center">
                     <div className="text-[10px] text-zinc-500 uppercase font-semibold">Overseas</div>
-                    <div className="text-sm font-bold text-white mt-0.5">{stats.overseasCount}/6</div>
+                    <div className="text-sm font-bold text-white mt-0.5">{stats.overseasCount}/5</div>
                   </div>
                 </div>
 

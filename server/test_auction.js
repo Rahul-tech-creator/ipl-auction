@@ -63,18 +63,17 @@ function testRuleEngineAndPool() {
     { name: 'OS 2', role: 'BAT', isOverseas: true, rating: 88, soldPrice: 500 },
     { name: 'OS 3', role: 'WK', isOverseas: true, rating: 88, soldPrice: 500 },
     { name: 'OS 4', role: 'BOWL', isOverseas: true, rating: 88, soldPrice: 500 },
-    { name: 'OS 5', role: 'BAT', isOverseas: true, rating: 86, soldPrice: 500 },
-    { name: 'OS 6', role: 'BOWL', isOverseas: true, rating: 86, soldPrice: 500 }
+    { name: 'OS 5', role: 'BAT', isOverseas: true, rating: 86, soldPrice: 500 }
   );
   const osCheck = validateBid({
     team: kkr,
-    player: { name: 'OS 7', role: 'BAT', isOverseas: true, basePrice: 200, rating: 90 },
+    player: { name: 'OS 6', role: 'BAT', isOverseas: true, basePrice: 200, rating: 90 },
     bidAmount: 200,
     currentBid: 200,
     highestBidderCode: null
   });
-  assert.strictEqual(osCheck.valid, false, '7th overseas player must be rejected');
-  assert.match(osCheck.reason, /Overseas limit reached/i);
+  assert.strictEqual(osCheck.valid, false, '6th overseas player must be rejected');
+  assert.match(osCheck.reason, /Overseas limit reached \(5\/5\)/i);
 
   const full15 = buildTeamState('CSK', 'u9', 'Full');
   for (let i = 0; i < 14; i += 1) {
@@ -108,7 +107,7 @@ function testRuleEngineAndPool() {
   }));
   const xiNoWk = validatePlayingXI(noWkSquad, noWkSquad.slice(0, 11).map((p) => p.id));
   assert.strictEqual(xiNoWk.valid, false, 'Playing XI with 0 WK must be rejected');
-  console.log('PASS [15-Squad+XI]: ₹120 Cr purse, 15 max, 6 OS max in squad, 4 OS max & 1 WK min in Playing XI verified.');
+  console.log('PASS [15-Squad+XI]: ₹120 Cr purse, 15 max, 5 OS max in squad, 4 OS max & 1 WK min in Playing XI verified.');
 
   const rcb = buildTeamState('RCB', 'u2', 'Guest');
   for (let i = 0; i < 4; i += 1) rcb.squad.push({ name: `B${i}`, role: 'BAT', isOverseas: false, rating: 82 });
@@ -322,11 +321,17 @@ async function run() {
     c5.disconnect();
 
     const openingBid = Math.round(p1.basePrice);
+    const bidDeltaPromise = waitForEvent(c2, 'bid_placed', 4000);
     const [b1, b2] = await Promise.all([
       emitAck(c1, 'place_bid', { roomCode, amount: openingBid, clientId: 'host-rahul' }),
       emitAck(c2, 'place_bid', { roomCode, amount: openingBid, clientId: 'guest-friend' })
     ]);
     assert.strictEqual([b1, b2].filter((r) => r.ok).length, 1);
+    const bidDelta = await bidDeltaPromise;
+    assert.strictEqual(bidDelta.currentBid, openingBid);
+    assert.strictEqual(bidDelta.timer, 30);
+    assert.strictEqual(bidDelta.state, undefined, 'bid_placed must emit lightweight delta without full state');
+    assert.ok(bidDelta.bidHistoryEntry && bidDelta.highestBidderTeam, 'bid_placed delta must include bidHistoryEntry and highestBidderTeam');
 
     const loserClient = b1.ok ? c2 : c1;
     const loserId = b1.ok ? 'guest-friend' : 'host-rahul';
@@ -339,7 +344,7 @@ async function run() {
     assert.strictEqual(raiseRes.ok, true);
     assert.strictEqual(raiseRes.bidAmount, customRaise, 'Integer Lakh bid must match exact value');
     assert.strictEqual(raiseRes.timer, 30, 'Valid bid must reset timer to 30s');
-    console.log(`PASS [LakhBid+30s]: Exact integer Lakh raise (${formatLakhs(customRaise)}) reset timer to 30s.`);
+    console.log(`PASS [LakhBid+Delta+30s]: Exact integer Lakh raise (${formatLakhs(customRaise)}) emitted lightweight bid_placed & reset timer to 30s.`);
 
     const skipRes = await emitAck(c1, 'skip_timer', { roomCode, clientId: 'host-rahul' });
     assert.strictEqual(skipRes.ok, true);
@@ -352,6 +357,21 @@ async function run() {
     const winnerTeam = soldPayload.state.teams.find((t) => t.code === winnerCode);
     assert.strictEqual(winnerTeam.purse, 12000 - customRaise, 'Purse must deduct exact integer Lakhs from ₹120 Cr');
     console.log(`PASS [SkipTimer+Sold]: skip_timer accelerated to ${skipRes.timer}s and SOLD ${p1.name} to ${winnerCode} for ${formatLakhs(customRaise)}.`);
+
+    const nonHostClose = await emitAck(c2, 'close_room', { roomCode, clientId: 'guest-friend' });
+    assert.strictEqual(nonHostClose.ok, false, 'Non-host must not be allowed to close room');
+
+    const closedC1 = waitForEvent(c1, 'room_closed', 4000);
+    const closedC2 = waitForEvent(c2, 'room_closed', 4000);
+    const closeRes = await emitAck(c1, 'close_room', { roomCode, clientId: 'host-rahul' });
+    assert.strictEqual(closeRes.ok, true, 'Host close_room must succeed');
+    const [ev1, ev2] = await Promise.all([closedC1, closedC2]);
+    assert.match(ev1.message, /closed/i);
+    assert.match(ev2.message, /closed/i);
+
+    const afterCloseSync = await emitAck(c1, 'sync_state', { roomCode, clientId: 'host-rahul' });
+    assert.strictEqual(afterCloseSync.ok, false, 'Closed room must be removed from live memory');
+    console.log('PASS [CloseRoom]: Host closed room, deleted from memory, and broadcasted room_closed to all clients.');
 
     c1.disconnect();
     c2.disconnect();

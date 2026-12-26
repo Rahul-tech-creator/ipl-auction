@@ -4,6 +4,7 @@ import { Globe, Search, Filter } from 'lucide-react';
 import { API_BASE } from '../lib/socket';
 import { formatCr } from '../lib/rules';
 import { PlayerAvatar } from '../components/PlayerAvatar';
+import { PlayerStatsGrid } from '../components/PlayerStatsGrid';
 
 export function PlayersPage() {
   const [players, setPlayers] = useState([]);
@@ -152,7 +153,13 @@ export function PlayersPage() {
                 </div>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs">
+              {p.stats && (
+                <div className="mt-3">
+                  <PlayerStatsGrid role={p.role} stats={p.stats} compact />
+                </div>
+              )}
+
+              <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs">
                 <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] font-semibold text-zinc-300">
                   {p.pool || `Set ${p.set}`}
                 </span>
